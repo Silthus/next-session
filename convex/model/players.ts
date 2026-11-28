@@ -184,9 +184,13 @@ async function ensureRoomForAnotherClaim(ctx: QueryCtx, accountId: Id<"users">) 
 }
 
 async function atClaimCap(ctx: QueryCtx, accountId: Id<"users">) {
-  const claimed = await ctx.db
+  const claimed = await claimedPlayersOf(ctx, accountId);
+  return claimed.length >= MAX_CLAIMED_PLAYERS_PER_ACCOUNT;
+}
+
+export async function claimedPlayersOf(ctx: QueryCtx, accountId: Id<"users">) {
+  return await ctx.db
     .query("players")
     .withIndex("by_userId_and_groupId", (q) => q.eq("userId", accountId))
     .take(MAX_CLAIMED_PLAYERS_PER_ACCOUNT);
-  return claimed.length >= MAX_CLAIMED_PLAYERS_PER_ACCOUNT;
 }

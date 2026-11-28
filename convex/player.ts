@@ -15,6 +15,7 @@ import {
 import { fail } from "./model/errors";
 import {
   claimedPlayerIn,
+  claimedPlayersOf,
   claimPlayer,
   ensureNameIsFree,
   releaseClaim,
@@ -187,8 +188,8 @@ export const answer = mutation({
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
     const kept = await keepForAccountCaller(ctx, group, player);
-    await setAnswer(ctx, kept ?? player, date, answer);
-    await touchGroup(ctx, group);
+    const changed = await setAnswer(ctx, kept ?? player, date, answer);
+    await touchGroupsSharing(ctx, group, kept ?? player, changed);
     return { keptNow: kept !== null };
   },
 });
@@ -202,8 +203,8 @@ export const fillRest = mutation({
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
     const kept = await keepForAccountCaller(ctx, group, player);
-    await fillRestOf(ctx, kept ?? player, month, today());
-    await touchGroup(ctx, group);
+    const filled = await fillRestOf(ctx, kept ?? player, month, today());
+    await touchGroupsSharing(ctx, group, kept ?? player, filled > 0);
     return { keptNow: kept !== null };
   },
 });
@@ -253,6 +254,19 @@ async function keepForAccountCaller(
   if (kept !== null)
     await track(ctx, { name: "player_claimed", actor: account, group_id: group._id });
   return kept;
+}
+
+async function touchGroupsSharing(
+  ctx: MutationCtx,
+  group: Doc<"groups">,
+  player: Doc<"players">,
+  changed: boolean,
+) {
+  if (!changed || player.userId === undefined) return await touchGroup(ctx, group);
+  for (const { groupId } of await claimedPlayersOf(ctx, player.userId)) {
+    const shared = await ctx.db.get("groups", groupId);
+    if (shared !== null) await touchGroup(ctx, shared);
+  }
 }
 
 async function touchGroupOf(ctx: MutationCtx, player: Doc<"players">) {
