@@ -235,6 +235,25 @@ describe("an Unsaved Group where the Account plays", () => {
   });
 });
 
+describe("an Unsaved Group where the Account plays, without new Answers", () => {
+  it("expires when Fill Rest in another Group finds nothing to fill", async () => {
+    const [x, y] = [await group(signInAnonymousGm), await group()];
+    const account = await signInAccount(t);
+    await join(account.as, x, "Ada");
+    const inY = await join(account.as, y, "Ada");
+    vi.advanceTimersByTime(20 * DAY);
+    await account.as.mutation(api.player.fillRest, { ...inY, month: "2026-12" });
+
+    vi.advanceTimersByTime(20 * DAY);
+    await account.as.mutation(api.player.fillRest, { ...inY, month: "2026-12" });
+    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
+    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await x.gm.query(api.groups.get, { groupId: x.groupId })).toBeNull();
+  });
+});
+
 describe("releasing a Claimed Player", () => {
   for (const [name, release] of Object.entries(releases)) {
     it(`leaves the Account's Answers with the Group on ${name}, and stops sharing`, async () => {
@@ -294,7 +313,15 @@ describe("switching existing Accounts over", () => {
           }),
       ),
     });
-    return { x, y, account: account.as, inX: await seat(x), inY: await seat(y) };
+    return {
+      x,
+      y,
+      account: account.as,
+      userId: account.userId,
+      seat,
+      inX: await seat(x),
+      inY: await seat(y),
+    };
   }
 
   async function seedLegacyAnswers(
@@ -302,11 +329,14 @@ describe("switching existing Accounts over", () => {
     { playerId }: Seat,
     answers: Record<string, Answer>,
   ) {
-    await t.run(async (ctx) => {
-      for (const [date, answer] of Object.entries(answers)) {
-        await ctx.db.insert("answers", { groupId, playerId, date, answer });
-      }
-    });
+    const rows = Object.entries(answers);
+    for (let start = 0; start < rows.length; start += 40) {
+      await t.run(async (ctx) => {
+        for (const [date, answer] of rows.slice(start, start + 40)) {
+          await ctx.db.insert("answers", { groupId, playerId, date, answer });
+        }
+      });
+    }
   }
 
   async function switchOver() {
@@ -426,6 +456,63 @@ describe("switching existing Accounts over", () => {
 
     expect(shown).toEqual({ [D1]: "busy", [D2]: "maybe" });
     expect(await answersOf(t, inY)).toEqual(shown);
+  });
+
+  it("answers, fills, claims and releases before its switch-over without moving its whole history", async () => {
+    t = newBackend({ transactionLimits: { documentsWritten: 100 } });
+    const { x, y, account, seat, inX, inY } = await legacyAccount();
+    const z = await group();
+    const inZ = await seat(z);
+    await seedLegacyAnswers(x, inX, maybeEveryDay(150));
+    await seedLegacyAnswers(y, inY, maybeEveryDay(150));
+    const left = maybeEveryDay(5);
+    await seedLegacyAnswers(z, inZ, left);
+    const picked = await join(t, await group(), "Ada");
+    await answer(t, picked, D3, "busy");
+
+    await answer(account, inX, D1, "free");
+    await account.mutation(api.player.fillRest, { ...inX, month: MONTH });
+    await account.mutation(api.player.claim, picked);
+    await account.mutation(api.player.release, { groupId: z.groupId });
+
+    expect(await answersOf(account, inY)).toMatchObject({
+      [D1]: "free",
+      [D2]: "busy",
+      [D3]: "busy",
+    });
+    expect(await answersOf(t, inZ, "2023-04")).toEqual(left);
+  });
+
+  it("moves Accounts with long migrated histories without scanning them per Player", async () => {
+    t = newBackend({ transactionLimits: { documentsRead: 1_000 } });
+    const { x, y, account, userId, seat, inX, inY } = await legacyAccount();
+    const seats = [
+      [x, inX],
+      [y, inY],
+      ...(await Promise.all(
+        [1, 2, 3].map(async () => {
+          const where = await group();
+          return [where, await seat(where)] as const;
+        }),
+      )),
+    ] as const;
+    await t.run(async (ctx) => {
+      for (const date of Object.keys(maybeEveryDay(300))) {
+        await ctx.db.insert("accountAnswers", {
+          userId,
+          date: `2025${date.slice(4)}`,
+          answer: "free",
+        });
+      }
+    });
+    for (const [where, inIt] of seats) {
+      await seedLegacyAnswers(where, inIt, { "2025-01-01": "busy", "2025-12-31": "busy" });
+    }
+
+    await switchOver();
+
+    expect((await answersOf(account, inY, "2025-01"))?.["2025-01-01"]).toBe("busy");
+    expect((await answersOf(account, inX, "2025-12"))?.["2025-12-31"]).toBe("busy");
   });
 
   it("leaves the Answers of Players without an Account where they are", async () => {

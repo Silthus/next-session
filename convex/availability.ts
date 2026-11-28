@@ -72,7 +72,7 @@ export async function setAnswer(
   answer: Answer | null,
 ): Promise<void> {
   if (player.userId === undefined) return await putPlayerAnswer(ctx, player, date, answer);
-  await settleLeftovers(ctx, player.userId);
+  await moveLeftoversIn(ctx, player.userId, { first: date, last: date });
   await putAccountAnswer(ctx, player.userId, date, answer);
 }
 
@@ -81,11 +81,13 @@ export async function fillRest(
   player: Doc<"players">,
   month: IsoMonth,
   today: IsoDate,
-): Promise<void> {
+): Promise<number> {
+  const span = monthSpan(month);
   const { userId } = player;
-  if (userId !== undefined) await settleLeftovers(ctx, userId);
-  const answered = await answersIn(ctx, player, monthSpan(month));
-  for (const date of fillRestDates(month, today, new Set(Object.keys(answered)))) {
+  if (userId !== undefined) await moveLeftoversIn(ctx, userId, span);
+  const answered = await answersIn(ctx, player, span);
+  const dates = fillRestDates(month, today, new Set(Object.keys(answered)));
+  for (const date of dates) {
     if (userId === undefined) {
       await ctx.db.insert("answers", {
         groupId: player.groupId,
@@ -97,6 +99,7 @@ export async function fillRest(
       await ctx.db.insert("accountAnswers", { userId, date, answer: "busy" });
     }
   }
+  return dates.length;
 }
 
 export async function adoptOnClaim(
@@ -104,8 +107,16 @@ export async function adoptOnClaim(
   userId: Id<"users">,
   player: Doc<"players">,
 ): Promise<void> {
-  await settleLeftovers(ctx, userId, player._id);
-  await moveOntoAccount(ctx, userId, await playerRows(ctx, player._id, EVERY_DATE), keepShared);
+  const rows = await playerRows(ctx, player._id, EVERY_DATE);
+  const span = spanOf(rows);
+  if (span === null) return;
+  const shared = await sharedIn(ctx, userId, span);
+  const leftovers = await leftoversIn(ctx, userId, span, player._id);
+  const known = rows.flatMap(({ date }) =>
+    leftovers[date] === undefined ? [] : [{ date, answer: leftovers[date] }],
+  );
+  await mergeIntoShared(ctx, userId, known, moreCautious, shared);
+  await moveOntoAccount(ctx, userId, rows, keepShared, shared);
 }
 
 export async function leaveOnRelease(
@@ -113,9 +124,22 @@ export async function leaveOnRelease(
   userId: Id<"users">,
   player: Doc<"players">,
 ): Promise<void> {
-  await settleLeftovers(ctx, userId);
-  for (const { date, answer } of await accountRows(ctx, userId, EVERY_DATE)) {
-    await ctx.db.insert("answers", { groupId: player.groupId, playerId: player._id, date, answer });
+  const own = await playerRows(ctx, player._id, EVERY_DATE);
+  const shared = await sharedIn(ctx, userId, EVERY_DATE);
+  await mergeIntoShared(ctx, userId, own, moreCautious, shared);
+  const byDate = new Map(own.map((row) => [row.date, row]));
+  for (const [date, { answer }] of shared) {
+    const row = byDate.get(date);
+    if (row === undefined) {
+      await ctx.db.insert("answers", {
+        groupId: player.groupId,
+        playerId: player._id,
+        date,
+        answer,
+      });
+    } else if (row.answer !== answer) {
+      await ctx.db.patch("answers", row._id, { answer });
+    }
   }
 }
 
@@ -130,12 +154,16 @@ export async function moveToAccount(
     .query("answers")
     .withIndex("by_playerId_and_date", (q) => q.eq("playerId", player._id))
     .take(limit);
-  await moveOntoAccount(ctx, userId, rows, moreCautious);
+  await moveOntoAccount(ctx, userId, rows, moreCautious, await sharedOn(ctx, userId, rows));
   return rows.length;
 }
 
 export async function deleteAnswersOf(ctx: MutationCtx, player: Doc<"players">): Promise<void> {
-  await removeRows(ctx, player, await playerRows(ctx, player._id, EVERY_DATE));
+  const rows = await playerRows(ctx, player._id, EVERY_DATE);
+  const span = spanOf(rows);
+  if (player.userId === undefined || span === null) return await deleteRows(ctx, rows);
+  const shared = await sharedIn(ctx, player.userId, span);
+  await moveOntoAccount(ctx, player.userId, rows, moreCautious, shared);
 }
 
 export async function deleteAnswerBatchIn(
@@ -148,30 +176,17 @@ export async function deleteAnswerBatchIn(
     .withIndex("by_groupId_and_date", (q) => q.eq("groupId", groupId))
     .take(batchSize);
   for (const [playerId, ofPlayer] of rowsByPlayer(rows)) {
-    const player = await ctx.db.get("players", playerId);
-    if (player === null) for (const row of ofPlayer) await ctx.db.delete("answers", row._id);
-    else await removeRows(ctx, player, ofPlayer);
+    const userId = (await ctx.db.get("players", playerId))?.userId;
+    if (userId === undefined) await deleteRows(ctx, ofPlayer);
+    else {
+      const shared = await sharedOn(ctx, userId, ofPlayer);
+      await moveOntoAccount(ctx, userId, ofPlayer, moreCautious, shared);
+    }
   }
   return rows.length > 0;
 }
 
-async function removeRows(ctx: MutationCtx, player: Doc<"players">, rows: Doc<"answers">[]) {
-  if (player.userId !== undefined)
-    return await moveOntoAccount(ctx, player.userId, rows, moreCautious);
-  for (const row of rows) await ctx.db.delete("answers", row._id);
-}
-
-async function settleLeftovers(ctx: MutationCtx, userId: Id<"users">, except?: Id<"players">) {
-  for (const claimed of await claimedPlayersOf(ctx, userId)) {
-    if (claimed._id === except) continue;
-    await moveOntoAccount(
-      ctx,
-      userId,
-      await playerRows(ctx, claimed._id, EVERY_DATE),
-      moreCautious,
-    );
-  }
-}
+type Shared = Map<IsoDate, { _id: Id<"accountAnswers">; answer: Answer }>;
 
 type Merge = (shared: Answer, incoming: Answer) => Answer;
 
@@ -180,19 +195,46 @@ const keepShared: Merge = (shared) => shared;
 const moreCautious: Merge = (shared, incoming) =>
   CAUTION[incoming] > CAUTION[shared] ? incoming : shared;
 
+async function moveLeftoversIn(ctx: MutationCtx, userId: Id<"users">, span: Span) {
+  const claimed = await claimedPlayersOf(ctx, userId);
+  const rows = (await Promise.all(claimed.map(({ _id }) => playerRows(ctx, _id, span)))).flat();
+  if (rows.length === 0) return;
+  await moveOntoAccount(ctx, userId, rows, moreCautious, await sharedIn(ctx, userId, span));
+}
+
+async function leftoversIn(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  span: Span,
+  except: Id<"players">,
+): Promise<Answers> {
+  const claimed = (await claimedPlayersOf(ctx, userId)).filter(({ _id }) => _id !== except);
+  const rows = await Promise.all(claimed.map(({ _id }) => playerRows(ctx, _id, span)));
+  return rows.reduce<Answers>(
+    (answers, ofPlayer) => mostCautious(answers, answersFrom(ofPlayer)),
+    {},
+  );
+}
+
 async function moveOntoAccount(
   ctx: MutationCtx,
   userId: Id<"users">,
   rows: Doc<"answers">[],
   merge: Merge,
+  shared: Shared,
 ) {
-  if (rows.length === 0) return;
-  const dates = rows.map(({ date }) => date).sort();
-  const span = { first: dates[0]!, last: dates[dates.length - 1]! };
-  const shared = new Map(
-    (await accountRows(ctx, userId, span)).map(({ _id, date, answer }) => [date, { _id, answer }]),
-  );
-  for (const { _id, date, answer } of rows) {
+  await mergeIntoShared(ctx, userId, rows, merge, shared);
+  await deleteRows(ctx, rows);
+}
+
+async function mergeIntoShared(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  incoming: { date: IsoDate; answer: Answer }[],
+  merge: Merge,
+  shared: Shared,
+) {
+  for (const { date, answer } of incoming) {
     const kept = shared.get(date);
     if (kept === undefined) {
       shared.set(date, {
@@ -203,8 +245,35 @@ async function moveOntoAccount(
       kept.answer = merge(kept.answer, answer);
       await ctx.db.patch("accountAnswers", kept._id, { answer: kept.answer });
     }
-    await ctx.db.delete("answers", _id);
   }
+}
+
+async function sharedIn(ctx: QueryCtx, userId: Id<"users">, span: Span): Promise<Shared> {
+  const rows = await accountRows(ctx, userId, span);
+  return new Map(rows.map(({ _id, date, answer }) => [date, { _id, answer }]));
+}
+
+async function sharedOn(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  rows: { date: IsoDate }[],
+): Promise<Shared> {
+  const shared: Shared = new Map();
+  for (const date of new Set(rows.map(({ date }) => date))) {
+    const row = await accountRow(ctx, userId, date);
+    if (row !== null) shared.set(date, { _id: row._id, answer: row.answer });
+  }
+  return shared;
+}
+
+async function deleteRows(ctx: MutationCtx, rows: Doc<"answers">[]) {
+  for (const row of rows) await ctx.db.delete("answers", row._id);
+}
+
+function spanOf(rows: { date: IsoDate }[]): Span | null {
+  if (rows.length === 0) return null;
+  const dates = rows.map(({ date }) => date).sort();
+  return { first: dates[0]!, last: dates[dates.length - 1]! };
 }
 
 function rowsByPlayer(rows: Doc<"answers">[]) {

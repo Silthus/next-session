@@ -145,7 +145,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - reminder job: the scheduler fires a Reminder 1 day or 2 hours before a published Session starts, and it emails the Accounts behind the Group's Claimed Players
   handler: fire in reminders.ts
   trust: operator
-- answers switch-over: the deploy job starts it right after every Convex deploy from main; it moves each Claimed Player's Answers onto its Account, busy over maybe over free where the Account's Groups disagree, and changes nothing once done
+- answers switch-over: the deploy job starts it after every successful Convex deploy from main, even when the Worker deploy or smoke fails; it moves each Claimed Player's Answers onto its Account, busy over maybe over free where the Account's Groups disagree, and changes nothing once done
   handler: moveClaimedAnswersToAccounts in backfill.ts
   trust: operator
 - reminder backfill: the operator runs it once at switch-on to schedule Reminders for upcoming Sessions published while Reminders were off

@@ -203,8 +203,9 @@ export const fillRest = mutation({
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
     const kept = await keepForAccountCaller(ctx, group, player);
-    await fillRestOf(ctx, kept ?? player, month, today());
-    await touchGroupsSharing(ctx, group, kept ?? player);
+    const filled = await fillRestOf(ctx, kept ?? player, month, today());
+    if (filled > 0) await touchGroupsSharing(ctx, group, kept ?? player);
+    else await touchGroup(ctx, group);
     return { keptNow: kept !== null };
   },
 });
