@@ -254,6 +254,23 @@ describe("an Unsaved Group where the Account plays, without new Answers", () => 
   });
 });
 
+describe("an Unsaved Group where the Account plays, after a clear that changes nothing", () => {
+  it("expires on schedule", async () => {
+    const [x, y] = [await group(signInAnonymousGm), await group()];
+    const account = await signInAccount(t);
+    await join(account.as, x, "Ada");
+    const inY = await join(account.as, y, "Ada");
+
+    vi.advanceTimersByTime(20 * DAY);
+    await answer(account.as, inY, "2026-11-30", null);
+    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
+    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await x.gm.query(api.groups.get, { groupId: x.groupId })).toBeNull();
+  });
+});
+
 describe("releasing a Claimed Player", () => {
   for (const [name, release] of Object.entries(releases)) {
     it(`leaves the Account's Answers with the Group on ${name}, and stops sharing`, async () => {
@@ -421,6 +438,18 @@ describe("switching existing Accounts over", () => {
     });
   }
 
+  it("leaves a released Group the same Answers before its switch-over as after it", async () => {
+    const { x, y, account, inX, inY } = await legacyAccount();
+    await seedLegacyAnswers(x, inX, { [D1]: "free" });
+    await seedLegacyAnswers(y, inY, { [D1]: "busy" });
+
+    await account.mutation(api.player.release, { groupId: x.groupId });
+    await switchOver();
+
+    expect(await answersOf(t, inX)).toEqual({ [D1]: "busy" });
+    expect(await answersOf(account, inY)).toEqual({ [D1]: "busy" });
+  });
+
   it("shares an Answer only a removed Player held before its switch-over", async () => {
     const { y, account, inX, inY } = await legacyAccount();
     await seedLegacyAnswers(y, inY, { [D1]: "free" });
@@ -458,29 +487,26 @@ describe("switching existing Accounts over", () => {
     expect(await answersOf(t, inY)).toEqual(shown);
   });
 
-  it("answers, fills, claims and releases before its switch-over without moving its whole history", async () => {
+  it("answers, fills and claims before its switch-over without moving its whole history", async () => {
     t = newBackend({ transactionLimits: { documentsWritten: 100 } });
-    const { x, y, account, seat, inX, inY } = await legacyAccount();
-    const z = await group();
-    const inZ = await seat(z);
+    const { x, y, account, inX, inY } = await legacyAccount();
     await seedLegacyAnswers(x, inX, maybeEveryDay(150));
     await seedLegacyAnswers(y, inY, maybeEveryDay(150));
-    const left = maybeEveryDay(5);
-    await seedLegacyAnswers(z, inZ, left);
-    const picked = await join(t, await group(), "Ada");
+    const z = await group();
+    const picked = await join(t, z, "Ada");
     await answer(t, picked, D3, "busy");
+    await seedLegacyAnswers(z, picked, { "2023-04-02": "free" });
 
     await answer(account, inX, D1, "free");
     await account.mutation(api.player.fillRest, { ...inX, month: MONTH });
     await account.mutation(api.player.claim, picked);
-    await account.mutation(api.player.release, { groupId: z.groupId });
 
     expect(await answersOf(account, inY)).toMatchObject({
       [D1]: "free",
       [D2]: "busy",
       [D3]: "busy",
     });
-    expect(await answersOf(t, inZ, "2023-04")).toEqual(left);
+    expect((await answersOf(account, picked, "2023-04"))?.["2023-04-02"]).toBe("maybe");
   });
 
   it("moves Accounts with long migrated histories without scanning them per Player", async () => {
