@@ -119,7 +119,7 @@ export async function isPlayingElsewhere(
     first: date,
     last: date,
   });
-  return (await liveOnly(ctx, nights)).length > 0;
+  return await anyLive(ctx, nights);
 }
 
 export async function sessionPublished(
@@ -244,11 +244,12 @@ async function joinNightsIn(
     ownAnswersIn(ctx, player, span),
     nightsOf(ctx, player.userId, span),
   ]);
+  const seen: Liveness = new Map();
   for (const session of published) {
     const answer = answers[session.date];
     if (answer !== "free" && answer !== "maybe") continue;
     const taken = nights.filter(({ date }) => date === session.date);
-    if ((await liveOnly(ctx, taken)).length === 0) await insertNight(ctx, player.userId, session);
+    if (!(await anyLive(ctx, taken, seen))) await insertNight(ctx, player.userId, session);
   }
 }
 
@@ -452,13 +453,14 @@ async function accountsPlayingOn(
     .take(MAX_PLAYERS_PER_GROUP);
   const playing = new Set<Id<"users">>();
   const day = { first: date, last: date };
+  const seen: Liveness = new Map();
   for (const player of roster) {
     if (player.userId === undefined) continue;
     const answer = (await ownAnswersIn(ctx, player, day))[date];
     if (answer !== "free" && answer !== "maybe") continue;
     const { userId } = player;
     if (playedHere.has(userId)) playing.add(userId);
-    else if ((await liveOnly(ctx, await nightsElsewhere(ctx, userId, group._id, day))).length === 0)
+    else if (!(await anyLive(ctx, await nightsElsewhere(ctx, userId, group._id, day), seen)))
       playing.add(userId);
   }
   const gm = await ctx.db.get("users", group.ownerId);
@@ -499,10 +501,32 @@ async function datesElsewhere(
   }
 }
 
+// A deleted Group's nights wait for its cleanup; they block nothing. One read per Group, kept in
+// `seen` across a loop, so an Account that runs many Groups costs one read per Group, not per night.
+type Liveness = Map<Id<"groups">, boolean>;
+
+async function isLive(ctx: QueryCtx, groupId: Id<"groups">, seen: Liveness) {
+  const known = seen.get(groupId);
+  if (known !== undefined) return known;
+  const live = (await ctx.db.get("groups", groupId)) !== null;
+  seen.set(groupId, live);
+  return live;
+}
+
+async function anyLive(
+  ctx: QueryCtx,
+  nights: { groupId: Id<"groups"> }[],
+  seen: Liveness = new Map(),
+) {
+  for (const { groupId } of nights) if (await isLive(ctx, groupId, seen)) return true;
+  return false;
+}
+
 async function liveOnly<Night extends { groupId: Id<"groups"> }>(ctx: QueryCtx, nights: Night[]) {
-  const ids = [...new Set(nights.map(({ groupId }) => groupId))];
-  const live = await Promise.all(ids.map(async (id) => (await ctx.db.get("groups", id))?._id));
-  return nights.filter(({ groupId }) => live.includes(groupId));
+  const seen: Liveness = new Map();
+  const live: Night[] = [];
+  for (const night of nights) if (await isLive(ctx, night.groupId, seen)) live.push(night);
+  return live;
 }
 
 async function nightsOf(ctx: QueryCtx, userId: Id<"users">, span: Span, limit?: number) {

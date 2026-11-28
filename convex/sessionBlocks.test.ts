@@ -481,6 +481,54 @@ describe("the GM month view stays within Convex's read limits", () => {
   }, 60_000);
 });
 
+describe("publishing reads each other Group once", () => {
+  async function groupsOn(ownerId: Id<"users">, count: number, dates: string[]) {
+    return await t.run(async (ctx) => {
+      const rows = [];
+      for (let index = 0; index < count; index++) {
+        const groupId = await ctx.db.insert("groups", {
+          ownerId,
+          name: `G${index}`,
+          shareToken: `g${index}`,
+        });
+        for (const date of dates) {
+          const sessionId = await ctx.db.insert("sessions", { groupId, date });
+          rows.push({ groupId, date, sessionId });
+        }
+      }
+      return rows;
+    });
+  }
+
+  it("publishes for a full Roster whose Accounts each play 40 other Groups that night", async () => {
+    t = newBackend({ transactionLimits: { databaseQueries: 1_000 } });
+    const poker = await group("Poker");
+    const elsewhere = await groupsOn(poker.gmId, 40, [NIGHT]);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < MAX_PLAYERS_PER_GROUP - 1; index++) {
+        const userId = await ctx.db.insert("users", { email: `p${index}@example.com` });
+        const name = `P${index}`;
+        await ctx.db.insert("players", {
+          groupId: poker.groupId,
+          name,
+          nameKey: name.toLowerCase(),
+          userId,
+        });
+        await ctx.db.insert("accountAnswers", { userId, date: NIGHT, answer: "free" });
+        for (const row of elsewhere) await ctx.db.insert("playingNights", { userId, ...row });
+      }
+    });
+
+    await schedule(poker);
+    await settle();
+
+    const view = await poker.gm.query(api.schedule.month, { groupId: poker.groupId, month: MONTH });
+    expect(view?.sessions.map(({ date, published }) => ({ date, published }))).toEqual([
+      { date: NIGHT, published: true },
+    ]);
+  }, 60_000);
+});
+
 describe("only the player sees why a night is blocked", () => {
   it("names the Group the player plays in on that night", async () => {
     const { x, account, inY } = await playerInTwoGroups();
