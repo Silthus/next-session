@@ -1,6 +1,6 @@
 import { fillRestDates, type Answer } from "../shared/answers";
 import { addMonths, monthDays, monthOf, type IsoDate, type IsoMonth } from "../shared/dates";
-import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT, MAX_PLAYERS_PER_GROUP } from "../shared/limits";
+import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT } from "../shared/limits";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
@@ -24,21 +24,16 @@ export async function answersOf(
 export async function groupAnswersIn(
   ctx: QueryCtx,
   groupId: Id<"groups">,
+  roster: Pick<Doc<"players">, "_id" | "userId">[],
   month: IsoMonth,
 ): Promise<GroupAnswer[]> {
   const span = monthSpan(month);
-  const [rows, roster] = await Promise.all([
-    ctx.db
-      .query("answers")
-      .withIndex("by_groupId_and_date", (q) =>
-        q.eq("groupId", groupId).gte("date", span.first).lte("date", span.last),
-      )
-      .collect(),
-    ctx.db
-      .query("players")
-      .withIndex("by_groupId_and_nameKey", (q) => q.eq("groupId", groupId))
-      .take(MAX_PLAYERS_PER_GROUP),
-  ]);
+  const rows = await ctx.db
+    .query("answers")
+    .withIndex("by_groupId_and_date", (q) =>
+      q.eq("groupId", groupId).gte("date", span.first).lte("date", span.last),
+    )
+    .collect();
   const byPlayer = new Map<Id<"players">, Answers>();
   for (const { playerId, date, answer } of rows) {
     byPlayer.set(playerId, { ...byPlayer.get(playerId), [date]: answer });
@@ -77,11 +72,8 @@ export async function setAnswer(
   answer: Answer | null,
 ): Promise<void> {
   if (player.userId === undefined) return await putPlayerAnswer(ctx, player, date, answer);
+  await settleLeftovers(ctx, player.userId);
   await putAccountAnswer(ctx, player.userId, date, answer);
-  for (const claimed of await claimedPlayersOf(ctx, player.userId)) {
-    const [legacy] = await playerRows(ctx, claimed._id, { first: date, last: date });
-    if (legacy !== undefined) await ctx.db.delete("answers", legacy._id);
-  }
 }
 
 export async function fillRest(
@@ -90,12 +82,9 @@ export async function fillRest(
   month: IsoMonth,
   today: IsoDate,
 ): Promise<void> {
-  const span = monthSpan(month);
   const { userId } = player;
-  const answered =
-    userId === undefined
-      ? await answersIn(ctx, player, span)
-      : await answersAnywhere(ctx, userId, span);
+  if (userId !== undefined) await settleLeftovers(ctx, userId);
+  const answered = await answersIn(ctx, player, monthSpan(month));
   for (const date of fillRestDates(month, today, new Set(Object.keys(answered)))) {
     if (userId === undefined) {
       await ctx.db.insert("answers", {
@@ -115,12 +104,8 @@ export async function adoptOnClaim(
   userId: Id<"users">,
   player: Doc<"players">,
 ): Promise<void> {
-  for (const row of await playerRows(ctx, player._id, EVERY_DATE)) {
-    if ((await accountRow(ctx, userId, row.date)) === null) {
-      await ctx.db.insert("accountAnswers", { userId, date: row.date, answer: row.answer });
-    }
-    await ctx.db.delete("answers", row._id);
-  }
+  await settleLeftovers(ctx, userId, player._id);
+  await moveOntoAccount(ctx, userId, await playerRows(ctx, player._id, EVERY_DATE), keepShared);
 }
 
 export async function leaveOnRelease(
@@ -128,23 +113,9 @@ export async function leaveOnRelease(
   userId: Id<"users">,
   player: Doc<"players">,
 ): Promise<void> {
-  const legacy = new Map(
-    (await playerRows(ctx, player._id, EVERY_DATE)).map((row) => [row.date, row]),
-  );
-  const shared = answersFrom(await accountRows(ctx, userId, EVERY_DATE));
-  const kept = mostCautious(shared, answersFrom([...legacy.values()]));
-  for (const [date, answer] of Object.entries(kept)) {
-    const row = legacy.get(date);
-    if (row === undefined) {
-      await ctx.db.insert("answers", {
-        groupId: player.groupId,
-        playerId: player._id,
-        date,
-        answer,
-      });
-    } else if (row.answer !== answer) {
-      await ctx.db.patch("answers", row._id, { answer });
-    }
+  await settleLeftovers(ctx, userId);
+  for (const { date, answer } of await accountRows(ctx, userId, EVERY_DATE)) {
+    await ctx.db.insert("answers", { groupId: player.groupId, playerId: player._id, date, answer });
   }
 }
 
@@ -159,22 +130,12 @@ export async function moveToAccount(
     .query("answers")
     .withIndex("by_playerId_and_date", (q) => q.eq("playerId", player._id))
     .take(limit);
-  for (const row of rows) {
-    const shared = await accountRow(ctx, userId, row.date);
-    if (shared === null) {
-      await ctx.db.insert("accountAnswers", { userId, date: row.date, answer: row.answer });
-    } else if (CAUTION[row.answer] > CAUTION[shared.answer]) {
-      await ctx.db.patch("accountAnswers", shared._id, { answer: row.answer });
-    }
-    await ctx.db.delete("answers", row._id);
-  }
+  await moveOntoAccount(ctx, userId, rows, moreCautious);
   return rows.length;
 }
 
-export async function deleteAnswersOf(ctx: MutationCtx, playerId: Id<"players">): Promise<void> {
-  for (const row of await playerRows(ctx, playerId, EVERY_DATE)) {
-    await ctx.db.delete("answers", row._id);
-  }
+export async function deleteAnswersOf(ctx: MutationCtx, player: Doc<"players">): Promise<void> {
+  await removeRows(ctx, player, await playerRows(ctx, player._id, EVERY_DATE));
 }
 
 export async function deleteAnswerBatchIn(
@@ -186,23 +147,76 @@ export async function deleteAnswerBatchIn(
     .query("answers")
     .withIndex("by_groupId_and_date", (q) => q.eq("groupId", groupId))
     .take(batchSize);
-  for (const row of rows) await ctx.db.delete("answers", row._id);
+  for (const [playerId, ofPlayer] of rowsByPlayer(rows)) {
+    const player = await ctx.db.get("players", playerId);
+    if (player === null) for (const row of ofPlayer) await ctx.db.delete("answers", row._id);
+    else await removeRows(ctx, player, ofPlayer);
+  }
   return rows.length > 0;
+}
+
+async function removeRows(ctx: MutationCtx, player: Doc<"players">, rows: Doc<"answers">[]) {
+  if (player.userId !== undefined)
+    return await moveOntoAccount(ctx, player.userId, rows, moreCautious);
+  for (const row of rows) await ctx.db.delete("answers", row._id);
+}
+
+async function settleLeftovers(ctx: MutationCtx, userId: Id<"users">, except?: Id<"players">) {
+  for (const claimed of await claimedPlayersOf(ctx, userId)) {
+    if (claimed._id === except) continue;
+    await moveOntoAccount(
+      ctx,
+      userId,
+      await playerRows(ctx, claimed._id, EVERY_DATE),
+      moreCautious,
+    );
+  }
+}
+
+type Merge = (shared: Answer, incoming: Answer) => Answer;
+
+const keepShared: Merge = (shared) => shared;
+
+const moreCautious: Merge = (shared, incoming) =>
+  CAUTION[incoming] > CAUTION[shared] ? incoming : shared;
+
+async function moveOntoAccount(
+  ctx: MutationCtx,
+  userId: Id<"users">,
+  rows: Doc<"answers">[],
+  merge: Merge,
+) {
+  if (rows.length === 0) return;
+  const dates = rows.map(({ date }) => date).sort();
+  const span = { first: dates[0]!, last: dates[dates.length - 1]! };
+  const shared = new Map(
+    (await accountRows(ctx, userId, span)).map(({ _id, date, answer }) => [date, { _id, answer }]),
+  );
+  for (const { _id, date, answer } of rows) {
+    const kept = shared.get(date);
+    if (kept === undefined) {
+      shared.set(date, {
+        _id: await ctx.db.insert("accountAnswers", { userId, date, answer }),
+        answer,
+      });
+    } else if (merge(kept.answer, answer) !== kept.answer) {
+      kept.answer = merge(kept.answer, answer);
+      await ctx.db.patch("accountAnswers", kept._id, { answer: kept.answer });
+    }
+    await ctx.db.delete("answers", _id);
+  }
+}
+
+function rowsByPlayer(rows: Doc<"answers">[]) {
+  const byPlayer = new Map<Id<"players">, Doc<"answers">[]>();
+  for (const row of rows) byPlayer.set(row.playerId, [...(byPlayer.get(row.playerId) ?? []), row]);
+  return byPlayer;
 }
 
 async function answersIn(ctx: QueryCtx, player: Doc<"players">, span: Span) {
   const own = answersFrom(await playerRows(ctx, player._id, span));
   if (player.userId === undefined) return own;
   return mostCautious(answersFrom(await accountRows(ctx, player.userId, span)), own);
-}
-
-async function answersAnywhere(ctx: QueryCtx, userId: Id<"users">, span: Span) {
-  const claimed = await claimedPlayersOf(ctx, userId);
-  const legacy = await Promise.all(claimed.map(({ _id }) => playerRows(ctx, _id, span)));
-  return legacy.reduce(
-    (answers, rows) => mostCautious(answers, answersFrom(rows)),
-    answersFrom(await accountRows(ctx, userId, span)),
-  );
 }
 
 async function putPlayerAnswer(
@@ -277,7 +291,7 @@ function mostCautious(first: Answers, second: Answers): Answers {
   const merged = { ...first };
   for (const [date, answer] of Object.entries(second)) {
     const kept = merged[date];
-    if (kept === undefined || CAUTION[answer] > CAUTION[kept]) merged[date] = answer;
+    merged[date] = kept === undefined ? answer : moreCautious(kept, answer);
   }
   return merged;
 }

@@ -56,20 +56,32 @@ export function ensureAnswersAs(player: Doc<"players">, account: Doc<"users"> | 
   if (isLockedFor(player, account)) fail({ code: "PLAYER_LOCKED" });
 }
 
-export async function claimPlayer(ctx: MutationCtx, account: Doc<"users">, player: Doc<"players">) {
-  if (player.userId === account._id) return;
+export async function claimPlayer(
+  ctx: MutationCtx,
+  account: Doc<"users">,
+  player: Doc<"players">,
+): Promise<Doc<"players">> {
+  if (player.userId === account._id) return player;
   if (player.userId !== undefined) fail({ code: "PLAYER_CLAIMED" });
+  const claimed = { ...player, userId: account._id, claimedAt: nextClaimedAt(player) };
   await changeRecipientSet(ctx, { groupId: player.groupId, userId: account._id }, async () => {
     const earlier = await claimedPlayerIn(ctx, account._id, player.groupId);
     if (earlier === null) await ensureRoomForAnotherClaim(ctx, account._id);
     else await unclaim(ctx, earlier);
-    const claimedAt = Math.max(Date.now(), (player.claimedAt ?? 0) + 1);
-    await ctx.db.patch("players", player._id, { userId: account._id, claimedAt });
+    await ctx.db.patch("players", player._id, {
+      userId: claimed.userId,
+      claimedAt: claimed.claimedAt,
+    });
     await adoptOnClaim(ctx, account._id, player);
   });
   for (const removal of await removalsIn(ctx, account._id, player.groupId)) {
     if (blocks(removal, player._id)) await ctx.db.delete("groupRemovals", removal._id);
   }
+  return claimed;
+}
+
+function nextClaimedAt(player: Doc<"players">) {
+  return Math.max(Date.now(), (player.claimedAt ?? 0) + 1);
 }
 
 export async function keepOnAnswer(
@@ -78,9 +90,8 @@ export async function keepOnAnswer(
   group: Doc<"groups">,
   player: Doc<"players">,
 ) {
-  if (!(await answerKeeps(ctx, account, group, player))) return false;
-  await claimPlayer(ctx, account, player);
-  return true;
+  if (!(await answerKeeps(ctx, account, group, player))) return null;
+  return await claimPlayer(ctx, account, player);
 }
 
 export async function releaseClaim(ctx: MutationCtx, account: Doc<"users">, groupId: Id<"groups">) {
@@ -173,9 +184,13 @@ async function ensureRoomForAnotherClaim(ctx: QueryCtx, accountId: Id<"users">) 
 }
 
 async function atClaimCap(ctx: QueryCtx, accountId: Id<"users">) {
-  const claimed = await ctx.db
+  const claimed = await claimedPlayersOf(ctx, accountId);
+  return claimed.length >= MAX_CLAIMED_PLAYERS_PER_ACCOUNT;
+}
+
+export async function claimedPlayersOf(ctx: QueryCtx, accountId: Id<"users">) {
+  return await ctx.db
     .query("players")
     .withIndex("by_userId_and_groupId", (q) => q.eq("userId", accountId))
     .take(MAX_CLAIMED_PLAYERS_PER_ACCOUNT);
-  return claimed.length >= MAX_CLAIMED_PLAYERS_PER_ACCOUNT;
 }

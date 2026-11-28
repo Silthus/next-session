@@ -45,20 +45,24 @@ export const month = query({
   handler: async (ctx, { groupId, month }) => {
     const group = await findOwnedGroup(ctx, groupId);
     if (group === null || !isValidMonth(month)) return null;
+    const roster = await playersOf(ctx, group._id);
     const [players, answers, sessions] = await Promise.all([
-      rosterOf(ctx, group._id),
-      groupAnswersIn(ctx, group._id, month),
+      rosterView(ctx, roster),
+      groupAnswersIn(ctx, group._id, roster, month),
       sessionsOf(ctx, group),
     ]);
     return { players, answers, sessions, timeAndPlace: groupTimeAndPlaceOf(group) };
   },
 });
 
-async function rosterOf(ctx: QueryCtx, groupId: Id<"groups">) {
-  const players = await ctx.db
+async function playersOf(ctx: QueryCtx, groupId: Id<"groups">) {
+  return await ctx.db
     .query("players")
     .withIndex("by_groupId_and_nameKey", (q) => q.eq("groupId", groupId))
     .collect();
+}
+
+async function rosterView(ctx: QueryCtx, players: Doc<"players">[]) {
   return await Promise.all(
     players.map(async ({ _id, name, userId, claimedAt }) => {
       const image = userId && (await profileImageUrl(ctx, await ctx.db.get("users", userId)));

@@ -105,6 +105,11 @@ jobs:
           VITE_GEOAPIFY_KEY: ${{ vars.VITE_GEOAPIFY_KEY }}
           POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
           POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+      - name: Move Claimed Players' Answers onto their Accounts
+        if: steps.head.outputs.current == 'true'
+        run: bunx convex run backfill:moveClaimedAnswersToAccounts
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
       - name: Deploy the Worker
         if: steps.head.outputs.current == 'true'
         run: bunx wrangler deploy
@@ -142,8 +147,3 @@ jobs:
           expect_response /ingest/ "204 "
           expect_empty_not_found /cal/s/AAAAAAAAAA.ics
           expect_empty_not_found /cal/a/AAAAAAAAAAAAAAAAAAAAAA.ics
-      - name: Move Claimed Players' Answers onto their Accounts
-        if: steps.head.outputs.current == 'true'
-        run: bunx convex run backfill:moveClaimedAnswersToAccounts
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}

@@ -15,6 +15,7 @@ import {
 import { fail } from "./model/errors";
 import {
   claimedPlayerIn,
+  claimedPlayersOf,
   claimPlayer,
   ensureNameIsFree,
   releaseClaim,
@@ -96,10 +97,8 @@ export const othersAnswers = query({
   handler: async (ctx, { shareToken, playerId, month }) => {
     const player = await answerablePlayerOnShareLink(ctx, shareToken, playerId);
     if (player === null || !isValidMonth(month)) return null;
-    const [roster, rows] = await Promise.all([
-      rosterOf(ctx, player.groupId),
-      groupAnswersIn(ctx, player.groupId, month),
-    ]);
+    const roster = await rosterOf(ctx, player.groupId);
+    const rows = await groupAnswersIn(ctx, player.groupId, roster, month);
     const days: Record<IsoDate, { free: number; maybe: number }> = {};
     for (const row of rows) {
       if (row.playerId === player._id || row.answer === "busy") continue;
@@ -188,10 +187,10 @@ export const answer = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    const keptNow = await keepForAccountCaller(ctx, group, player);
-    await setAnswer(ctx, await answeringAs(ctx, player, keptNow), date, answer);
-    await touchGroup(ctx, group);
-    return { keptNow };
+    const kept = await keepForAccountCaller(ctx, group, player);
+    await setAnswer(ctx, kept ?? player, date, answer);
+    await touchGroupsSharing(ctx, group, kept ?? player);
+    return { keptNow: kept !== null };
   },
 });
 
@@ -203,10 +202,10 @@ export const fillRest = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    const keptNow = await keepForAccountCaller(ctx, group, player);
-    await fillRestOf(ctx, await answeringAs(ctx, player, keptNow), month, today());
-    await touchGroup(ctx, group);
-    return { keptNow };
+    const kept = await keepForAccountCaller(ctx, group, player);
+    await fillRestOf(ctx, kept ?? player, month, today());
+    await touchGroupsSharing(ctx, group, kept ?? player);
+    return { keptNow: kept !== null };
   },
 });
 
@@ -250,13 +249,19 @@ async function keepForAccountCaller(
   player: Doc<"players">,
 ) {
   const account = await currentAccount(ctx);
-  if (account === null || !(await keepOnAnswer(ctx, account, group, player))) return false;
-  await track(ctx, { name: "player_claimed", actor: account, group_id: group._id });
-  return true;
+  if (account === null) return null;
+  const kept = await keepOnAnswer(ctx, account, group, player);
+  if (kept !== null)
+    await track(ctx, { name: "player_claimed", actor: account, group_id: group._id });
+  return kept;
 }
 
-async function answeringAs(ctx: QueryCtx, player: Doc<"players">, keptNow: boolean) {
-  return keptNow ? ((await ctx.db.get("players", player._id)) ?? player) : player;
+async function touchGroupsSharing(ctx: MutationCtx, group: Doc<"groups">, player: Doc<"players">) {
+  if (player.userId === undefined) return await touchGroup(ctx, group);
+  for (const { groupId } of await claimedPlayersOf(ctx, player.userId)) {
+    const shared = await ctx.db.get("groups", groupId);
+    if (shared !== null) await touchGroup(ctx, shared);
+  }
 }
 
 async function touchGroupOf(ctx: MutationCtx, player: Doc<"players">) {
