@@ -40,8 +40,8 @@ type Answers = Record<IsoDate, Answer>;
 answersOf(ctx, player: Doc<"players">, month: IsoMonth): Promise<Answers>;
 groupAnswersIn(ctx, groupId: Id<"groups">, roster: Pick<Doc<"players">, "_id" | "userId">[], month: IsoMonth): Promise<{ playerId: Id<"players">; date: IsoDate; answer: Answer }[]>;
 openDateCount(ctx, player: Doc<"players">, from: IsoDate, to: IsoDate): Promise<number>;
-setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<void>;
-fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<void>;
+setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<boolean>;
+fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<number>;
 deleteAnswersOf(ctx, player: Doc<"players">): Promise<void>;
 deleteAnswerBatchIn(ctx, groupId: Id<"groups">, batchSize: number): Promise<boolean>;
 ```
