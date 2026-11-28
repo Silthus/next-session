@@ -83,6 +83,7 @@ async function crew(signInGm?: Parameters<typeof signedInGmWithGroup>[1]) {
       name: "Robin",
       nameKey: "robin",
       userId: robin.userId,
+      claimedAt: Date.now(),
     });
   });
   const gmEmail = await t.run(async (ctx) => (await ctx.db.get("users", gm.userId))!.email!);
