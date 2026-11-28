@@ -60,6 +60,9 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - player.answers: whoever holds a Share Link reads one unclaimed Player's Answers for a month, and an Account its own Claimed Player's
   handler: answers in player.ts
   trust: visitor
+- player.playingNights: an Account reads, for its own Claimed Player, which nights of a month another of its Groups plays and that Group's name; anyone else reads null for a Claimed Player and nothing for an unclaimed one
+  handler: playingNights in player.ts
+  trust: visitor
 - player.join: whoever holds a Share Link adds a name to the Roster; an Account caller claims it
   handler: join in player.ts
   trust: visitor
@@ -75,7 +78,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - player.othersAnswers: whoever holds a Share Link reads how many other Players are free or maybe on each date of a month, as an unclaimed Player or as the Account's own Claimed Player
   handler: othersAnswers in player.ts
   trust: visitor
-- player.answer: whoever holds a Share Link sets or clears one unclaimed Player's Answer for one date, and an Account its own Claimed Player's
+- player.answer: whoever holds a Share Link sets or clears one unclaimed Player's Answer for one date, and an Account its own Claimed Player's, except on a night another of its Groups plays
   handler: answer in player.ts
   trust: visitor
 - player.fillRest: whoever holds a Share Link answers busy for every unanswered date left in the month, as an unclaimed Player or as the Account's own Claimed Player
@@ -172,7 +175,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
   because: the Share Link is the only Player credential (ADR-0004); if it reached another Group's Players one leaked link would expose or overwrite every Group, and rotating it would not stop a link the GM revoked
   crossing: visitor -> store
   refuted: playerOnShareLink stopped checking the Player's Group -> the oracle failed by name (2026-10-12)
-  entrances: player.group, player.answers, player.join, player.answer, player.fillRest
+  entrances: player.group, player.answers, player.playingNights, player.join, player.answer, player.fillRest
   kinds: read, credential
   checklist: scoped-reads declared as share link scoping
   checklist: capability-authorization declared as share link scoping
@@ -187,7 +190,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
   via: every Player function refuses a Claimed Player to everyone but its Account
   because: a Claimed Player's availability will be shared across all of its Account's Groups (ADR-0016); if one Group's link still answered as it, anyone holding that link would change the player's nights everywhere
   crossing: visitor -> store
-  entrances: player.answers, player.othersAnswers, player.answer, player.fillRest
+  entrances: player.answers, player.othersAnswers, player.playingNights, player.answer, player.fillRest
   kinds: read, credential
   checklist: scoped-reads declared as claimed player lock
   checklist: capability-authorization declared as claimed player lock

@@ -51,6 +51,10 @@ const lockedCalls: Record<string, LockedCall> = {
     async (caller, locked) =>
       await caller.query(api.player.othersAnswers, { ...locked, month: BOOKABLE_MONTH }),
   ),
+  "player.playingNights": readsAsMissing(
+    async (caller, locked) =>
+      await caller.query(api.player.playingNights, { ...locked, month: BOOKABLE_MONTH }),
+  ),
   "player.answer": refusedWith(
     ["PLAYER_LOCKED"],
     async (caller, locked) =>

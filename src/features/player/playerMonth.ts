@@ -19,6 +19,7 @@ export type PlayerDay = {
   isToday: boolean;
   session: boolean;
   cancelled: boolean;
+  playingIn: string | null;
 };
 
 type DatedSession = { date: IsoDate; state: SessionState };
@@ -34,6 +35,7 @@ export type PlayerMonthInput = {
   today: IsoDate;
   answers: Record<IsoDate, Answer>;
   sessions: DatedSession[];
+  playingNights?: Record<IsoDate, string>;
 };
 
 export function visibleMonth(requested: string | undefined, today: IsoDate): IsoMonth {
@@ -41,7 +43,13 @@ export function visibleMonth(requested: string | undefined, today: IsoDate): Iso
   return valid && requested <= lastBookableMonth(today) ? requested : monthOf(today);
 }
 
-export function playerMonth({ month, today, answers, sessions }: PlayerMonthInput) {
+export function playerMonth({
+  month,
+  today,
+  answers,
+  sessions,
+  playingNights = {},
+}: PlayerMonthInput) {
   const answered = new Set(Object.keys(answers));
   const stateOn = new Map(
     sessions.filter(({ date }) => isBookable(date, today)).map(({ date, state }) => [date, state]),
@@ -60,6 +68,7 @@ export function playerMonth({ month, today, answers, sessions }: PlayerMonthInpu
       isToday: date === today,
       session: stateOn.get(date) === "scheduled",
       cancelled: stateOn.get(date) === "cancelled",
+      playingIn: playingNights[date] ?? null,
     })),
     progress,
     done: progress.fillable > 0 && progress.answered === progress.fillable,

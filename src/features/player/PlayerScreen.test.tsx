@@ -516,6 +516,34 @@ describe("the others on the calendar", () => {
   });
 });
 
+describe("a night the player plays in another Group", () => {
+  const saturday = "Saturday, October 17: Busy · playing in Dragons";
+
+  beforeEach(() => {
+    account.status = "account";
+    queries["player:group"] = { ...roster, claimedPlayerId: playerId };
+    queries["player:answers2026-10"] = { "2026-10-17": "busy" };
+    queries["player:playingNights2026-10"] = { "2026-10-17": "Dragons" };
+  });
+
+  it("names the Group and keeps the night busy when tapped", async () => {
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: saturday }));
+
+    expect(answer).not.toHaveBeenCalled();
+    expect(screen.getByText("Busy · playing in Dragons")).toBeTruthy();
+  });
+
+  it("asks for no playing nights for a Player the caller does not keep", async () => {
+    queries["player:group"] = roster;
+    renderPage();
+
+    await screen.findByRole("button", { name: /^Saturday, October 17: Busy$/ });
+    expect(subscriptions.filter((key) => key.startsWith("player:playingNights"))).toEqual([]);
+  });
+});
+
 describe("a Claimed Player locked to another Account", () => {
   const lockedBo = { _id: "player-bo" as Id<"players">, name: "Bo", locked: true };
   const withLockedBo = { ...roster, players: [roster.players[0], lockedBo] };

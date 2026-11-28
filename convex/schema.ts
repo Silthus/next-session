@@ -112,6 +112,16 @@ export default defineSchema({
     answer: answerValue,
   }).index("by_userId_and_date", ["userId", "date"]),
 
+  playingNights: defineTable({
+    userId: v.id("users"),
+    date: v.string(),
+    groupId: v.id("groups"),
+    sessionId: v.id("sessions"),
+  })
+    .index("by_userId_and_date", ["userId", "date"])
+    .index("by_sessionId", ["sessionId"])
+    .index("by_groupId", ["groupId"]),
+
   sessions: defineTable({
     groupId: v.id("groups"),
     date: v.string(),

@@ -77,6 +77,7 @@ export function PlayerCalendar({
   month,
   today,
   answers,
+  playingNights,
   sessions,
   timeZone,
   hintVisible,
@@ -99,6 +100,7 @@ export function PlayerCalendar({
   month: IsoMonth;
   today: IsoDate;
   answers: Record<IsoDate, Answer> | undefined;
+  playingNights?: Record<IsoDate, string>;
   sessions: PlayerSession[];
   timeZone: string;
   hintVisible: boolean;
@@ -112,7 +114,7 @@ export function PlayerCalendar({
   accountControl?: ReactNode;
   others?: OthersOverlay;
 }) {
-  const view = playerMonth({ month, today, answers: answers ?? {}, sessions });
+  const view = playerMonth({ month, today, answers: answers ?? {}, sessions, playingNights });
   const [taps, setTaps] = useState(0);
   const [stagger, setStagger] = useState<ReadonlyMap<IsoDate, number>>(new Map());
   const loaded = answers !== undefined;
@@ -451,10 +453,26 @@ function MonthCard({
           ),
         )}
       </div>
+      {loaded && <PlayingNights days={view.days} />}
       {others && loaded && (
         <OthersSwitch others={others} introVisible={others.introVisible && !hintVisible} />
       )}
     </section>
+  );
+}
+
+function PlayingNights({ days }: { days: PlayerDay[] }) {
+  const playing = days.filter((day) => day.playingIn !== null && !day.locked);
+  if (playing.length === 0) return null;
+  return (
+    <ul className="mt-3 flex flex-col gap-1 text-xs text-ink-2">
+      {playing.map((day) => (
+        <li key={day.date} className="flex flex-wrap gap-x-1.5">
+          <span className="font-semibold text-ink">{dayLabel(day.date)}</span>
+          <span>Busy · playing in {day.playingIn}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -557,14 +575,17 @@ function DayTile({
   onAnswer: (day: PlayerDay) => void;
 }) {
   const [popping, setPopping] = useState(false);
+  const playingElsewhere = day.playingIn !== null;
 
   return (
     <button
       type="button"
       disabled={day.locked}
+      aria-disabled={playingElsewhere || undefined}
       aria-label={tileLabel(day, others)}
       aria-describedby={describedBy}
       onClick={() => {
+        if (playingElsewhere) return;
         setPopping(true);
         onAnswer(day);
       }}
@@ -579,7 +600,8 @@ function DayTile({
         focusRing,
         answerTiles[day.answer ?? "none"],
         popping && "animate-pop",
-        day.locked ? "cursor-default opacity-45 saturate-50" : "motion-safe:active:scale-95",
+        day.locked && "opacity-45 saturate-50",
+        day.locked || playingElsewhere ? "cursor-default" : "motion-safe:active:scale-95",
         day.session && "ring-2 ring-accent ring-offset-2 ring-offset-surface",
       )}
     >
@@ -602,6 +624,11 @@ function DayTile({
         </span>
       )}
       {day.cancelled && <CancelledMark />}
+      {day.playingIn !== null && (
+        <span className="max-w-full truncate text-[10px] leading-none font-semibold opacity-80 max-sm:hidden">
+          {day.playingIn}
+        </span>
+      )}
       {others && <OthersMeter others={others} onSolid={day.answer !== null} />}
     </button>
   );
@@ -741,8 +768,12 @@ function Legend({ showsCancelled }: { showsCancelled: boolean }) {
 }
 
 function tileLabel(day: PlayerDay, others: OthersOnTile | undefined): string {
-  const answer = day.answer ? answerLabels[day.answer] : "Not set";
-  return `${dayLabel(day.date)}: ${answer}${sessionNote(day)}${othersNote(others)}`;
+  return `${dayLabel(day.date)}: ${answerNote(day)}${sessionNote(day)}${othersNote(others)}`;
+}
+
+function answerNote(day: PlayerDay): string {
+  if (day.playingIn !== null) return `Busy · playing in ${day.playingIn}`;
+  return day.answer ? answerLabels[day.answer] : "Not set";
 }
 
 function othersNote(others: OthersOnTile | undefined): string {

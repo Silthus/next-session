@@ -3,7 +3,7 @@ import { randomToken, SHARE_TOKEN_LENGTH, type RandomBytes } from "../../shared/
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { deleteAnswerBatchIn } from "../availability";
+import { deleteAnswerBatchIn, deletePlayingNightBatchIn } from "../availability";
 import { groupDeleting } from "../sessionMail";
 import { expiryFromNow, groupByShareToken } from "./access";
 import { fail } from "./errors";
@@ -118,6 +118,7 @@ async function endAnonymousGmWithoutGroups(ctx: MutationCtx, ownerId: Id<"users"
 
 export async function deleteChildBatch(ctx: MutationCtx, groupId: Id<"groups">) {
   return (
+    (await deletePlayingNightBatchIn(ctx, groupId, CHILD_DELETE_BATCH_SIZE)) ||
     (await deleteAnswerBatchIn(ctx, groupId, CHILD_DELETE_BATCH_SIZE)) ||
     (await deleteSessionBatch(ctx, groupId)) ||
     (await deletePlayerBatch(ctx, groupId)) ||

@@ -3,7 +3,14 @@ import { isBookable, isBookableMonth, isValidMonth, todayUtc, type IsoDate } fro
 import { MAX_PLAYERS_PER_GROUP } from "../shared/limits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { answersOf, fillRest as fillRestOf, groupAnswersIn, setAnswer } from "./availability";
+import {
+  answersOf,
+  fillRest as fillRestOf,
+  groupAnswersIn,
+  isPlayingElsewhere,
+  playingNightsIn,
+  setAnswer,
+} from "./availability";
 import {
   currentAccount,
   findPlayerOnShareLink,
@@ -82,6 +89,23 @@ export const answers = query({
     const player = await answerablePlayerOnShareLink(ctx, shareToken, playerId);
     if (player === null || !isValidMonth(month)) return null;
     return await answersOf(ctx, player, month);
+  },
+});
+
+export const playingNights = query({
+  args: { shareToken: v.string(), playerId: v.string(), month: v.string() },
+  returns: v.union(v.record(v.string(), v.string()), v.null()),
+  handler: async (ctx, { shareToken, playerId, month }) => {
+    const player = await answerablePlayerOnShareLink(ctx, shareToken, playerId);
+    if (player === null || !isValidMonth(month)) return null;
+    const nights = await playingNightsIn(ctx, player, month);
+    const groups = await Promise.all(nights.map(({ groupId }) => ctx.db.get("groups", groupId)));
+    return Object.fromEntries(
+      nights.flatMap(({ date }, index) => {
+        const name = groups[index]?.name;
+        return name === undefined ? [] : [[date, name]];
+      }),
+    );
   },
 });
 
@@ -187,6 +211,7 @@ export const answer = mutation({
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
     const kept = await keepForAccountCaller(ctx, group, player);
+    if (await isPlayingElsewhere(ctx, kept ?? player, date)) fail({ code: "PLAYING_ELSEWHERE" });
     await setAnswer(ctx, kept ?? player, date, answer);
     await touchGroup(ctx, group);
     return { keptNow: kept !== null };

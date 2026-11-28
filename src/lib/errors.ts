@@ -21,6 +21,7 @@ const answer: Copy = {
   RATE_LIMITED: "Slow down a moment.",
   OUT_OF_WINDOW: "That night is locked now.",
   PLAYER_LOCKED: "An account keeps this name now. Log in to answer as it.",
+  PLAYING_ELSEWHERE: "You play in another group that night.",
 };
 
 const byTopic = {

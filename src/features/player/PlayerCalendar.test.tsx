@@ -243,6 +243,22 @@ describe("PlayerCalendar", () => {
     expect(onAnswer.mock.calls).toEqual([["2026-10-16", "maybe"]]);
   });
 
+  it("shows a night the player plays in another Group as busy with that Group, and keeps it", async () => {
+    const { onAnswer } = renderCalendar({
+      answers: { "2026-10-17": "busy" },
+      playingNights: { "2026-10-17": "Dragons" },
+    });
+
+    const night = await tile("Saturday, October 17: Busy · playing in Dragons");
+    expect(night.textContent).toContain("✕");
+    await userEvent.click(night);
+
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(screen.getByText("Saturday, October 17").closest("li")?.textContent).toBe(
+      "Saturday, October 17Busy · playing in Dragons",
+    );
+  });
+
   it.each([
     ["explains the Cancelled mark in the legend", "cancelled", true],
     ["leaves the Cancelled mark out of the legend", "scheduled", false],

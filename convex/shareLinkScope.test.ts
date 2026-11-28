@@ -75,6 +75,20 @@ const shareTokenCalls: Record<string, ForeignCall> = {
         month: BOOKABLE_MONTH,
       }),
   ),
+  "player.playingNights": readsAsMissing(
+    ({ shareToken, foreignPlayerId }) =>
+      t.query(api.player.playingNights, {
+        shareToken,
+        playerId: foreignPlayerId,
+        month: BOOKABLE_MONTH,
+      }),
+    ({ rotatedAwayShareToken, ownPlayerId }) =>
+      t.query(api.player.playingNights, {
+        shareToken: rotatedAwayShareToken,
+        playerId: ownPlayerId,
+        month: BOOKABLE_MONTH,
+      }),
+  ),
   "player.join": refusedAsMissing(({ rotatedAwayShareToken }) =>
     t.mutation(api.player.join, { shareToken: rotatedAwayShareToken, name: "Intruder" }),
   ),

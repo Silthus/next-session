@@ -74,6 +74,10 @@ _Avoid_: TTL, timeout, cleanup date
 One Player's reply for one date: free, maybe, or busy. A date without an Answer is unanswered. A Claimed Player's Answers belong to its Account, so every Group where the Account plays reads the same Answers (ADR-0016).
 _Avoid_: availability (for a single reply), vote, response, yes/no
 
+**Playing night**:
+A night an Account plays in one Group: that Group published a scheduled Session on it, and the Account answered free or maybe there or is its GM. The Account reads busy on that night in its other Groups and can't change it there. Only the Account sees why ("Busy · playing in <Group>"); everyone else sees busy. A published cancel, the Group's deletion, or the Account leaving the Group ends it, and it is never written into the Account's Answers (ADR-0016).
+_Avoid_: block, conflict, double booking (in copy)
+
 **Booking Window**:
 The dates that can be answered or scheduled: from today to the end of the month two months after the current one. Dates before today are read-only.
 _Avoid_: range, horizon

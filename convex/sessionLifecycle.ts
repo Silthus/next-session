@@ -6,6 +6,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { UNDO_WINDOW_MS, type SessionState } from "../shared/sessions";
 import type { publishedSession } from "./schema";
+import * as availability from "./availability";
 import * as reminders from "./reminders";
 import * as sessionMail from "./sessionMail";
 import { fail } from "./model/errors";
@@ -100,6 +101,7 @@ export const settle = internalMutation({
     const settled = { ...session, published };
     await sessionMail.sessionPublished(ctx, settled, previous);
     await reminders.sessionPublished(ctx, settled, group);
+    await availability.sessionPublished(ctx, settled, group);
     return null;
   },
 });

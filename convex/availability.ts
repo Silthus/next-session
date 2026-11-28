@@ -1,12 +1,21 @@
 import { fillRestDates, type Answer } from "../shared/answers";
-import { addMonths, monthDays, monthOf, type IsoDate, type IsoMonth } from "../shared/dates";
-import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT } from "../shared/limits";
+import {
+  addMonths,
+  monthDays,
+  monthOf,
+  todayUtc,
+  type IsoDate,
+  type IsoMonth,
+} from "../shared/dates";
+import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT, MAX_PLAYERS_PER_GROUP } from "../shared/limits";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 
 export type Answers = Record<IsoDate, Answer>;
 
 export type GroupAnswer = { playerId: Id<"players">; date: IsoDate; answer: Answer };
+
+export type PlayingNight = { date: IsoDate; groupId: Id<"groups"> };
 
 type Span = { first: IsoDate; last: IsoDate };
 
@@ -42,11 +51,17 @@ export async function groupAnswersIn(
     roster.flatMap(({ _id, userId }) =>
       userId === undefined
         ? []
-        : [accountRows(ctx, userId, span).then((shared) => ({ _id, shared }))],
+        : [
+            Promise.all([
+              accountRows(ctx, userId, span),
+              nightsElsewhere(ctx, userId, groupId, span),
+            ]).then(([shared, nights]) => ({ _id, shared, nights })),
+          ],
     ),
   );
-  for (const { _id, shared } of claimed) {
-    byPlayer.set(_id, mostCautious(answersFrom(shared), byPlayer.get(_id) ?? {}));
+  for (const { _id, shared, nights } of claimed) {
+    const answers = mostCautious(answersFrom(shared), byPlayer.get(_id) ?? {});
+    byPlayer.set(_id, { ...answers, ...busyOn(nights) });
   }
   return [...byPlayer]
     .flatMap(([playerId, answers]) =>
@@ -63,6 +78,58 @@ export async function openDateCount(
 ): Promise<number> {
   const answered = await answersIn(ctx, player, { first: from, last: to });
   return daysBetween(from, to) - Object.keys(answered).length;
+}
+
+export async function playingNightsIn(
+  ctx: QueryCtx,
+  player: Doc<"players">,
+  month: IsoMonth,
+): Promise<PlayingNight[]> {
+  if (player.userId === undefined) return [];
+  return await nightsElsewhere(ctx, player.userId, player.groupId, monthSpan(month));
+}
+
+export async function isPlayingElsewhere(
+  ctx: QueryCtx,
+  player: Doc<"players">,
+  date: IsoDate,
+): Promise<boolean> {
+  if (player.userId === undefined) return false;
+  const nights = await nightsElsewhere(ctx, player.userId, player.groupId, {
+    first: date,
+    last: date,
+  });
+  return nights.length > 0;
+}
+
+export async function sessionPublished(
+  ctx: MutationCtx,
+  session: Doc<"sessions">,
+  group: Doc<"groups">,
+): Promise<void> {
+  await deleteNights(ctx, await nightsOfSession(ctx, session._id));
+  if (session.published?.state !== "scheduled") return;
+  for (const userId of await accountsPlayingOn(ctx, group, session.date)) {
+    await ctx.db.insert("playingNights", {
+      userId,
+      date: session.date,
+      groupId: group._id,
+      sessionId: session._id,
+    });
+  }
+}
+
+export async function deletePlayingNightBatchIn(
+  ctx: MutationCtx,
+  groupId: Id<"groups">,
+  batchSize: number,
+): Promise<boolean> {
+  const rows = await ctx.db
+    .query("playingNights")
+    .withIndex("by_groupId", (q) => q.eq("groupId", groupId))
+    .take(batchSize);
+  await deleteNights(ctx, rows);
+  return rows.length > 0;
 }
 
 export async function setAnswer(
@@ -131,6 +198,7 @@ export async function leaveOnRelease(
     Object.fromEntries([...shared].map(([date, { answer }]) => [date, answer])),
     await leftoversIn(ctx, userId, EVERY_DATE, player._id),
   );
+  await leaveNightsIn(ctx, userId, player.groupId);
   const byDate = new Map(own.map((row) => [row.date, row]));
   for (const [date, answer] of Object.entries(copy)) {
     const row = byDate.get(date);
@@ -165,6 +233,7 @@ export async function moveToAccount(
 export async function deleteAnswersOf(ctx: MutationCtx, player: Doc<"players">): Promise<void> {
   const rows = await playerRows(ctx, player._id, EVERY_DATE);
   const span = spanOf(rows);
+  if (player.userId !== undefined) await leaveNightsIn(ctx, player.userId, player.groupId);
   if (player.userId === undefined || span === null) return await deleteRows(ctx, rows);
   const shared = await sharedIn(ctx, player.userId, span);
   await moveOntoAccount(ctx, player.userId, rows, moreCautious, shared);
@@ -287,9 +356,78 @@ function rowsByPlayer(rows: Doc<"answers">[]) {
 }
 
 async function answersIn(ctx: QueryCtx, player: Doc<"players">, span: Span) {
+  const own = await ownAnswersIn(ctx, player, span);
+  if (player.userId === undefined) return own;
+  return { ...own, ...busyOn(await nightsElsewhere(ctx, player.userId, player.groupId, span)) };
+}
+
+async function ownAnswersIn(ctx: QueryCtx, player: Doc<"players">, span: Span) {
   const own = answersFrom(await playerRows(ctx, player._id, span));
   if (player.userId === undefined) return own;
   return mostCautious(answersFrom(await accountRows(ctx, player.userId, span)), own);
+}
+
+async function accountsPlayingOn(ctx: QueryCtx, group: Doc<"groups">, date: IsoDate) {
+  const roster = await ctx.db
+    .query("players")
+    .withIndex("by_groupId_and_nameKey", (q) => q.eq("groupId", group._id))
+    .take(MAX_PLAYERS_PER_GROUP);
+  const playing = new Set<Id<"users">>();
+  for (const player of roster) {
+    if (player.userId === undefined) continue;
+    const answer = (await ownAnswersIn(ctx, player, { first: date, last: date }))[date];
+    if (answer === "free" || answer === "maybe") playing.add(player.userId);
+  }
+  const gm = await ctx.db.get("users", group.ownerId);
+  if (gm !== null && gm.isAnonymous !== true) playing.add(gm._id);
+  return playing;
+}
+
+async function nightsElsewhere(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  groupId: Id<"groups">,
+  span: Span,
+): Promise<PlayingNight[]> {
+  const rows = await ctx.db
+    .query("playingNights")
+    .withIndex("by_userId_and_date", (q) =>
+      q.eq("userId", userId).gte("date", span.first).lte("date", span.last),
+    )
+    .collect();
+  return rows.flatMap((row) =>
+    row.groupId === groupId ? [] : [{ date: row.date, groupId: row.groupId }],
+  );
+}
+
+async function nightsOfSession(ctx: QueryCtx, sessionId: Id<"sessions">) {
+  return await ctx.db
+    .query("playingNights")
+    .withIndex("by_sessionId", (q) => q.eq("sessionId", sessionId))
+    .collect();
+}
+
+async function leaveNightsIn(ctx: MutationCtx, userId: Id<"users">, groupId: Id<"groups">) {
+  const group = await ctx.db.get("groups", groupId);
+  if (group?.ownerId === userId) return;
+  const upcoming = await ctx.db
+    .query("playingNights")
+    .withIndex("by_userId_and_date", (q) =>
+      q.eq("userId", userId).gte("date", todayUtc(Date.now())),
+    )
+    .collect();
+  await deleteNights(
+    ctx,
+    upcoming.filter((night) => night.groupId === groupId),
+  );
+}
+
+async function deleteNights(ctx: MutationCtx, rows: Doc<"playingNights">[]) {
+  for (const row of rows) await ctx.db.delete("playingNights", row._id);
+}
+
+function busyOn(nights: PlayingNight[]): Answers {
+  return Object.fromEntries(nights.map(({ date }) => [date, "busy" as const]));
 }
 
 async function putPlayerAnswer(
