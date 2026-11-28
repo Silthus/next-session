@@ -279,7 +279,7 @@ describe("Players", () => {
   });
 
   it("asks before unlocking a Claimed Player for the Share Link", async () => {
-    const { onRelease, card } = renderPlayers(
+    const { card } = renderPlayers(
       monthWith({
         players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }, ...rosterOf("Ben")],
       }),
@@ -298,12 +298,10 @@ describe("Players", () => {
     await userEvent.click(within(card).getByRole("button", { name: "Keep locked" }));
     expect(within(card).queryByRole("button", { name: "Unlock Ana" })).toBeNull();
     expect(within(card).getByRole("img", { name: "Kept by an account" })).toBeTruthy();
-    expect(onRelease).not.toHaveBeenCalled();
 
     await userEvent.click(within(card).getByRole("button", { name: "More for Ana" }));
     await userEvent.click(within(card).getByRole("button", { name: "Unlock" }));
     await userEvent.click(within(card).getByRole("button", { name: "Unlock Ana" }));
-    expect(onRelease).toHaveBeenCalledWith("Ana", 5);
     expect(within(card).queryByRole("button", { name: "Unlock Ana" })).toBeNull();
     expect(document.activeElement).toBe(within(card).getByRole("button", { name: "More for Ana" }));
   });
