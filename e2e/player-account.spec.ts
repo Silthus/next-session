@@ -227,10 +227,19 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
   const { gm, link } = await seedGroup("Shared Laptop");
   await accountClaimingWithAnAnswer(gm, "Dana");
 
-  await test.step("the GM sees Dana locked on the Roster and unlocks it", async () => {
+  await test.step("the GM keeps Dana locked, and the lock survives a reload", async () => {
     await openAsGm(page, gm, `/g/${gm.groupId}`);
     const roster = page.getByRole("region", { name: /^Players/ });
     await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+    await roster.getByRole("button", { name: "More for Dana" }).click();
+    await roster.getByRole("button", { name: "Unlock" }).click();
+    await roster.getByRole("button", { name: "Keep locked" }).click();
+    await page.reload();
+    await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+  });
+
+  await test.step("the GM unlocks Dana", async () => {
+    const roster = page.getByRole("region", { name: /^Players/ });
     await roster.getByRole("button", { name: "More for Dana" }).click();
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Unlock Dana" }).click();
