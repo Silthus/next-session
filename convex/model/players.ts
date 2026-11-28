@@ -6,6 +6,7 @@ import { changeRecipientSet } from "../sessionMail";
 import { fail } from "./errors";
 
 const MAX_REMOVALS_PER_GROUP = MAX_PLAYERS_PER_GROUP + 1;
+const MAX_UNLOCKS_PER_PLAYER = 20;
 
 export function validName(raw: string): NormalizedName {
   const normalized = normalizeName(raw);
@@ -61,7 +62,8 @@ export async function claimPlayer(ctx: MutationCtx, account: Doc<"users">, playe
     const earlier = await claimedPlayerIn(ctx, account._id, player.groupId);
     if (earlier === null) await ensureRoomForAnotherClaim(ctx, account._id);
     else await unclaim(ctx, earlier);
-    await ctx.db.patch("players", player._id, { userId: account._id, claimedAt: Date.now() });
+    const claimedAt = Math.max(Date.now(), (player.claimedAt ?? 0) + 1);
+    await ctx.db.patch("players", player._id, { userId: account._id, claimedAt });
   });
   for (const removal of await removalsIn(ctx, account._id, player.groupId)) {
     if (blocks(removal, player._id)) await ctx.db.delete("groupRemovals", removal._id);
@@ -93,7 +95,12 @@ export async function removeFromMyGroups(
   groupId: Id<"groups">,
 ) {
   const released = await releaseClaim(ctx, account, groupId);
-  if (released !== null && !(await hasRemovedGroup(ctx, account._id, groupId))) {
+  const removals = await removalsIn(ctx, account._id, groupId);
+  const unlockedByGm = removals.length > 0;
+  if (
+    (released !== null || unlockedByGm) &&
+    !removals.some((removal) => removal.playerId === undefined)
+  ) {
     await ctx.db.insert("groupRemovals", { userId: account._id, groupId });
   }
   return released;
@@ -103,9 +110,19 @@ export async function releaseForGm(ctx: MutationCtx, player: Doc<"players">, use
   const { groupId } = player;
   await changeRecipientSet(ctx, { groupId, userId }, () => unclaim(ctx, player));
   const removals = await removalsIn(ctx, userId, groupId);
-  if (!removals.some((removal) => removal.playerId === player._id)) {
-    await ctx.db.insert("groupRemovals", { userId, groupId, playerId: player._id });
+  if (removals.some((removal) => removal.playerId === player._id)) return;
+  const unlocks = await unlocksOf(ctx, player._id);
+  for (const oldest of unlocks.slice(0, unlocks.length - MAX_UNLOCKS_PER_PLAYER + 1)) {
+    await ctx.db.delete("groupRemovals", oldest._id);
   }
+  await ctx.db.insert("groupRemovals", { userId, groupId, playerId: player._id });
+}
+
+export async function unlocksOf(ctx: QueryCtx, playerId: Id<"players">) {
+  return await ctx.db
+    .query("groupRemovals")
+    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
+    .take(MAX_UNLOCKS_PER_PLAYER);
 }
 
 async function answerKeeps(
@@ -144,7 +161,7 @@ async function removalsIn(ctx: QueryCtx, accountId: Id<"users">, groupId: Id<"gr
 }
 
 async function unclaim(ctx: MutationCtx, player: Doc<"players">) {
-  await ctx.db.patch("players", player._id, { userId: undefined, claimedAt: undefined });
+  await ctx.db.patch("players", player._id, { userId: undefined });
 }
 
 async function ensureRoomForAnotherClaim(ctx: QueryCtx, accountId: Id<"users">) {

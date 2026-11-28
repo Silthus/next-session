@@ -1225,7 +1225,6 @@ describe("roster.releasePlayer", () => {
     const month = await as.query(api.schedule.month, { groupId, month: "2026-10" });
     const seen = month!.players.find(({ _id }) => _id === ada)!.claimedAt;
     await player.as.mutation(api.player.release, { groupId });
-    vi.advanceTimersByTime(1);
     const other = await signInAccount(t);
     await other.as.mutation(api.player.claim, { shareToken, playerId: ada });
 
@@ -1235,6 +1234,46 @@ describe("roster.releasePlayer", () => {
     );
 
     expect(await claimedPlayerIdIn(other.as, shareToken)).toBe(ada);
+  });
+
+  it("still records Remove from my groups from a page that missed the unlock", async () => {
+    const { as, groupId, shareToken, ada, player } = await claimedAda();
+    const bo = await seedPlayer(groupId, "Bo");
+    await unlock(as, groupId, ada);
+
+    await player.as.mutation(api.player.removeFromMyGroups, { groupId });
+    await player.as.mutation(api.player.answer, {
+      shareToken,
+      playerId: bo,
+      date: TODAY,
+      answer: "free",
+    });
+
+    expect(await claimedPlayerIdIn(player.as, shareToken)).toBeNull();
+  });
+
+  it("keeps the newest 20 unlocks of one Player", async () => {
+    const { as, groupId, ada, player } = await claimedAda();
+    const unlockRows = () =>
+      t.run(
+        async (ctx) =>
+          await ctx.db
+            .query("groupRemovals")
+            .withIndex("by_playerId", (q) => q.eq("playerId", ada))
+            .collect(),
+      );
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 20; index++) {
+        const userId = await ctx.db.insert("users", { email: `old-${index}@example.com` });
+        await ctx.db.insert("groupRemovals", { userId, groupId, playerId: ada });
+      }
+    });
+
+    await unlock(as, groupId, ada);
+
+    const rows = await unlockRows();
+    expect(rows).toHaveLength(20);
+    expect(rows.at(-1)!.userId).toBe(player.userId);
   });
 
   it("drops a removed Player's unlock rows with it", async () => {

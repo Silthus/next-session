@@ -2,7 +2,13 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
 import { ownedGroup, ownedPlayer, touchGroup } from "./model/access";
-import { ensureNameIsFree, ensureRosterHasRoom, releaseForGm, validName } from "./model/players";
+import {
+  ensureNameIsFree,
+  ensureRosterHasRoom,
+  releaseForGm,
+  unlocksOf,
+  validName,
+} from "./model/players";
 import { fail } from "./model/errors";
 import { enforceRateLimit } from "./model/rateLimits";
 import { changeRecipientSet } from "./sessionMail";
@@ -74,11 +80,9 @@ async function deletePlayer(ctx: MutationCtx, player: Doc<"players">) {
 }
 
 async function deleteUnlocksOf(ctx: MutationCtx, playerId: Id<"players">) {
-  const unlocks = await ctx.db
-    .query("groupRemovals")
-    .withIndex("by_playerId", (q) => q.eq("playerId", playerId))
-    .collect();
-  for (const unlock of unlocks) await ctx.db.delete("groupRemovals", unlock._id);
+  for (const unlock of await unlocksOf(ctx, playerId)) {
+    await ctx.db.delete("groupRemovals", unlock._id);
+  }
 }
 
 async function deleteAnswersOf(ctx: MutationCtx, playerId: Id<"players">) {
