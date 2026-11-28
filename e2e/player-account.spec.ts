@@ -524,6 +524,47 @@ test.describe("screenshots", () => {
     });
   }
 
+  test("an Answer given in one Group shows in the other at 390px", async ({ browser }) => {
+    const groups = [await seedGroup("Thursday Crew"), await seedGroup("Sunday Table")];
+    const account = await signUpAccount();
+    for (const { gm } of groups) {
+      await account.client.mutation(api.player.join, { shareToken: gm.shareToken, name: "Ada" });
+    }
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.addInitScript(
+      (groupIds) => {
+        for (const groupId of groupIds)
+          localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
+        localStorage.setItem("next-session.othersIntroSeen", "1");
+      },
+      groups.map(({ gm }) => gm.groupId),
+    );
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `${screenshotDir ?? ""}/${name}--390--light.png`,
+        fullPage: true,
+        animations: "disabled",
+      });
+    const [thursday, sunday] = groups;
+
+    await openAsGm(page, account, thursday!.link);
+    await expect(page.getByText("Answering as")).toContainText("Ada");
+    await answerToday(page);
+    await shot("shared-answered-in-first-group");
+
+    await page.goto(sunday!.link);
+    await expect(page.getByText("Answering as")).toContainText("Ada");
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
+    await shot("shared-shown-in-second-group");
+
+    await todayTile(page).click();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
+    await page.goto(thursday!.link);
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
+    await shot("shared-change-back-in-first-group");
+  });
+
   for (const width of [390, 1440]) {
     for (const colorScheme of ["light", "dark"] as const) {
       test(`${String(width)}px ${colorScheme}`, async ({ browser }) => {
