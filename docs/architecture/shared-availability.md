@@ -41,7 +41,10 @@ openDateCount(ctx, player: Doc<"players">, from: IsoDate, to: IsoDate): Promise<
 setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<void>;
 fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<void>;
 deleteAnswersOf(ctx, playerId: Id<"players">): Promise<void>;
+deleteAnswerBatchIn(ctx, groupId: Id<"groups">, batchSize: number): Promise<boolean>;
 ```
+
+PR 2 added `deleteAnswerBatchIn` for the Group deletion, which drops a deleted Group's Answers in batches from `deleteChildBatch` in `convex/model/groups.ts`; the contract above had no Group-wide delete.
 
 PR 3 adds `adoptOnClaim(ctx, account, player)` and `leaveOnRelease(ctx, account, player)`, called inside the claim and release paths of `convex/model/players.ts`. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
 

@@ -204,6 +204,18 @@ An Unsaved Group past `expiresAt` that the daily sweep (§5.5) has not reached y
 
 The name and Roster checks that `roster` and `player` share (`validName`, `ensureNameIsFree`, `ensureRosterHasRoom`) live in `convex/model/players.ts`.
 
+### Availability (`convex/availability.ts`)
+
+The only module that reads or writes `answers` ([shared availability](architecture/shared-availability.md)). Endpoints keep auth, rate limits, telemetry and view shaping, and call it for the rows.
+
+- `answersOf(ctx, player, month) → Record<date, Answer>`: one Player's Answers in a month, for `player.answers` and Fill Rest.
+- `groupAnswersIn(ctx, groupId, month) → {playerId, date, answer}[]`: every Answer of a Group in a month, for `schedule.month` and `player.othersAnswers`.
+- `openDateCount(ctx, player, from, to) → number`: the dates in the range a Player has not answered, for `me.groups`.
+- `setAnswer(ctx, player, date, answer | null)`: upsert, or delete on `null`, for `player.answer`.
+- `fillRest(ctx, player, month, today)`: writes `busy` to each unanswered bookable date of the month, for `player.fillRest`.
+- `deleteAnswersOf(ctx, playerId)`: a removed Player's Answers, for `roster.removePlayer`.
+- `deleteAnswerBatchIn(ctx, groupId, batchSize) → boolean`: one batch of a deleted Group's Answers, for `deleteChildBatch` in `convex/model/groups.ts`; `false` once none are left.
+
 ### Public functions
 
 | Module | Function | Kind | Args → result | Notes |
@@ -374,8 +386,8 @@ src/
                         keyboard.ts, timeZone.ts, timeAndPlace.ts (a Session's wall-clock range, the zone named only
                         when the browser's zone differs)
 shared/                 dates.ts, answers.ts, monthSummary.ts, names.ts, randomToken.ts, legal.ts, limits.ts
-convex/                 schema.ts, model/, groups.ts, schedule.ts, roster.ts, sessions.ts, player.ts, me.ts,
-                        account.ts, auth.ts, auth.config.ts, http.ts, crons.ts, cleanup.ts, convex.config.ts
+convex/                 schema.ts, model/, availability.ts, groups.ts, schedule.ts, roster.ts, sessions.ts,
+                        player.ts, me.ts, account.ts, auth.ts, auth.config.ts, http.ts, crons.ts, cleanup.ts, convex.config.ts
 worker/index.ts         legacy-link redirect, then static assets
 e2e/                    Playwright specs and helpers; walks/ holds the *.e2e.ts walks
 docs/legal/             terms.md, privacy.md, imprint.md

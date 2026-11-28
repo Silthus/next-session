@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, type MutationCtx } from "./_generated/server";
+import { deleteAnswersOf } from "./availability";
 import { ownedGroup, ownedPlayer, touchGroup } from "./model/access";
 import {
   ensureNameIsFree,
@@ -83,12 +84,4 @@ async function deleteUnlocksOf(ctx: MutationCtx, playerId: Id<"players">) {
   for (const unlock of await unlocksOf(ctx, playerId)) {
     await ctx.db.delete("groupRemovals", unlock._id);
   }
-}
-
-async function deleteAnswersOf(ctx: MutationCtx, playerId: Id<"players">) {
-  const answers = await ctx.db
-    .query("answers")
-    .withIndex("by_playerId_and_date", (q) => q.eq("playerId", playerId))
-    .collect();
-  for (const answer of answers) await ctx.db.delete("answers", answer._id);
 }

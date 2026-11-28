@@ -1,7 +1,8 @@
 import { v } from "convex/values";
-import { addMonths, isValidMonth, type IsoMonth } from "../shared/dates";
+import { isValidMonth } from "../shared/dates";
 import type { Doc, Id } from "./_generated/dataModel";
 import { query, type QueryCtx } from "./_generated/server";
+import { groupAnswersIn } from "./availability";
 import { findOwnedGroup } from "./model/access";
 import { datedSessionOf } from "./sessionLifecycle";
 import { profileImageUrl } from "./model/profileImages";
@@ -46,7 +47,7 @@ export const month = query({
     if (group === null || !isValidMonth(month)) return null;
     const [players, answers, sessions] = await Promise.all([
       rosterOf(ctx, group._id),
-      answersIn(ctx, group._id, month),
+      groupAnswersIn(ctx, group._id, month),
       sessionsOf(ctx, group),
     ]);
     return { players, answers, sessions, timeAndPlace: groupTimeAndPlaceOf(group) };
@@ -67,19 +68,6 @@ async function rosterOf(ctx: QueryCtx, groupId: Id<"groups">) {
   );
 }
 
-async function answersIn(ctx: QueryCtx, groupId: Id<"groups">, month: IsoMonth) {
-  const answers = await ctx.db
-    .query("answers")
-    .withIndex("by_groupId_and_date", (q) =>
-      q
-        .eq("groupId", groupId)
-        .gte("date", firstDayOf(month))
-        .lt("date", firstDayOf(addMonths(month, 1))),
-    )
-    .collect();
-  return answers.map(({ playerId, date, answer }) => ({ playerId, date, answer }));
-}
-
 async function sessionsOf(ctx: QueryCtx, group: Doc<"groups">) {
   const sessions = await ctx.db
     .query("sessions")
@@ -92,8 +80,4 @@ async function sessionsOf(ctx: QueryCtx, group: Doc<"groups">) {
     ...sessionTimeAndPlace(group, session),
     overrides: overriddenFields(session),
   }));
-}
-
-function firstDayOf(month: IsoMonth) {
-  return `${month}-01`;
 }
