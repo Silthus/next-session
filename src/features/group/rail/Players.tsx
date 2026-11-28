@@ -404,7 +404,7 @@ function UnlockConfirm({
       className="rounded-md bg-surface-2 p-2.5 text-xs text-ink"
     >
       <p id={questionId} className="font-medium break-words">
-        {`Unlock ${name}? Anyone with your link can answer as ${name} again. The answers stay, and the account that kept ${name} stops getting this group's calendar invites.`}
+        {`Unlock ${name}? Anyone with your link can answer as ${name} again. Their answers stay.`}
       </p>
       <div className="mt-2 flex flex-wrap gap-2">
         <Button
