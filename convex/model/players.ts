@@ -112,7 +112,8 @@ export async function releaseForGm(ctx: MutationCtx, player: Doc<"players">, use
   const removals = await removalsIn(ctx, userId, groupId);
   if (removals.some((removal) => removal.playerId === player._id)) return;
   const unlocks = await unlocksOf(ctx, player._id);
-  for (const oldest of unlocks.slice(0, unlocks.length - MAX_UNLOCKS_PER_PLAYER + 1)) {
+  const overCap = Math.max(0, unlocks.length + 1 - MAX_UNLOCKS_PER_PLAYER);
+  for (const oldest of unlocks.slice(0, overCap)) {
     await ctx.db.delete("groupRemovals", oldest._id);
   }
   await ctx.db.insert("groupRemovals", { userId, groupId, playerId: player._id });

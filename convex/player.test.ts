@@ -1252,28 +1252,50 @@ describe("roster.releasePlayer", () => {
     expect(await claimedPlayerIdIn(player.as, shareToken)).toBeNull();
   });
 
-  it("keeps the newest 20 unlocks of one Player", async () => {
-    const { as, groupId, ada, player } = await claimedAda();
-    const unlockRows = () =>
-      t.run(
-        async (ctx) =>
-          await ctx.db
-            .query("groupRemovals")
-            .withIndex("by_playerId", (q) => q.eq("playerId", ada))
-            .collect(),
-      );
+  it.each([
+    [10, 11],
+    [19, 20],
+    [20, 20],
+  ])(
+    "keeps the newest 20 unlocks of one Player: %i earlier ones leave %i",
+    async (earlier, kept) => {
+      const { as, groupId, ada, player } = await claimedAda();
+      const unlockRows = () =>
+        t.run(
+          async (ctx) =>
+            await ctx.db
+              .query("groupRemovals")
+              .withIndex("by_playerId", (q) => q.eq("playerId", ada))
+              .collect(),
+        );
+      await t.run(async (ctx) => {
+        for (let index = 0; index < earlier; index++) {
+          const userId = await ctx.db.insert("users", { email: `old-${index}@example.com` });
+          await ctx.db.insert("groupRemovals", { userId, groupId, playerId: ada });
+        }
+      });
+
+      await unlock(as, groupId, ada);
+
+      const rows = await unlockRows();
+      expect(rows).toHaveLength(kept);
+      expect(rows.at(-1)!.userId).toBe(player.userId);
+    },
+  );
+
+  it("unlocks a claim made before claims carried a time", async () => {
+    const { as, groupId, shareToken, ada } = await claimedAda();
     await t.run(async (ctx) => {
-      for (let index = 0; index < 20; index++) {
-        const userId = await ctx.db.insert("users", { email: `old-${index}@example.com` });
-        await ctx.db.insert("groupRemovals", { userId, groupId, playerId: ada });
-      }
+      await ctx.db.patch("players", ada, { claimedAt: undefined });
     });
 
-    await unlock(as, groupId, ada);
+    expect(await unlock(as, groupId, ada)).toBeNull();
 
-    const rows = await unlockRows();
-    expect(rows).toHaveLength(20);
-    expect(rows.at(-1)!.userId).toBe(player.userId);
+    expect(
+      await t.query(api.player.answers, { shareToken, playerId: ada, month: "2026-10" }),
+    ).toEqual({ [TODAY]: "free" });
+    const group = await t.query(api.player.group, { shareToken });
+    expect(group!.players[0]!.locked).toBe(false);
   });
 
   it("drops a removed Player's unlock rows with it", async () => {
