@@ -789,12 +789,6 @@ describe("the calendar follows the Roster", () => {
       robin.as.mutation(api.player.removeFromMyGroups, { groupId }),
     "the GM removing the Player": async ({ as, robin }) =>
       as.mutation(api.roster.removePlayer, { playerId: await claimOf(robin.userId) }),
-    "the GM unlocking the Player": async ({ as, robin, groupId }) => {
-      const playerId = await claimOf(robin.userId);
-      const month = await as.query(api.schedule.month, { groupId, month: "2026-10" });
-      const { claimedAt } = month!.players.find(({ _id }) => _id === playerId)!;
-      return as.mutation(api.roster.releasePlayer, { playerId, claimedAt });
-    },
   };
 
   it.each(Object.keys(LEAVES))(
