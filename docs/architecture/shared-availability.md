@@ -40,15 +40,15 @@ type Answers = Record<IsoDate, Answer>;
 answersOf(ctx, player: Doc<"players">, month: IsoMonth): Promise<Answers>;
 groupAnswersIn(ctx, groupId: Id<"groups">, roster: Pick<Doc<"players">, "_id" | "userId">[], month: IsoMonth): Promise<{ playerId: Id<"players">; date: IsoDate; answer: Answer }[]>;
 openDateCount(ctx, player: Doc<"players">, from: IsoDate, to: IsoDate): Promise<number>;
-setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<boolean>;
-fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<number>;
+setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<void>;
+fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<void>;
 deleteAnswersOf(ctx, player: Doc<"players">): Promise<void>;
 deleteAnswerBatchIn(ctx, groupId: Id<"groups">, batchSize: number): Promise<boolean>;
 ```
 
 PR 2 added `deleteAnswerBatchIn` for the Group deletion, which drops a deleted Group's Answers in batches from `deleteChildBatch` in `convex/model/groups.ts`; the contract above had no Group-wide delete.
 
-PR 3 adds `adoptOnClaim(ctx, userId, player)` and `leaveOnRelease(ctx, userId, player)`, called where `convex/model/players.ts` sets and clears `players.userId`, and `moveToAccount(ctx, player, limit)` for the switch-over. They take the Account's id, because a release by the GM has the Player's `userId` and no Account document. `player.answer` and `player.fillRest` now claim before they write, so the Answer that keeps a picked Player lands on the Account instead of losing to the Account's older Answer on that date, and they touch every Group where the Account plays, so an Unsaved Group whose players answer elsewhere does not expire (only when the Account's Answers changed). `groupAnswersIn` takes the Roster its endpoint already loaded. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
+PR 3 adds `adoptOnClaim(ctx, userId, player)` and `leaveOnRelease(ctx, userId, player)`, called where `convex/model/players.ts` sets and clears `players.userId`, and `moveToAccount(ctx, player, limit)` for the switch-over. They take the Account's id, because a release by the GM has the Player's `userId` and no Account document. `player.answer` and `player.fillRest` now claim before they write, so the Answer that keeps a picked Player lands on the Account instead of losing to the Account's older Answer on that date; they touch only the Group they answer in, as on the base. `groupAnswersIn` takes the Roster its endpoint already loaded. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
 
 ### Storage
 
@@ -71,4 +71,5 @@ PR 3 adds `adoptOnClaim(ctx, userId, player)` and `leaveOnRelease(ctx, userId, p
 
 - **Session lifecycle emits transitions** (Worth exploring): `settle` returns what it published, and mail, Reminders and the blocks subscribe. It would partly reopen ADR-0013.
 - **Claim lookups behind `model/players.ts`** (Worth exploring): five raw `by_userId_and_groupId` queries in `recipients.ts`, `me.ts`, `calendarFiles.ts` and `reminders.ts`, and `changeRecipientSet` moving out of `sessionMail.ts`.
+- **Renew an Unsaved Group when shared Answers change it from another Group** (Worth exploring): an Answer, Fill Rest, claim or release renews only the Group it happens in, so an Unsaved Group can expire while it shows Answers its players keep current from their other Groups. PR 3 cut this from scope: each attempt to renew exactly the Groups whose shown Answers change met a new edge case (an auto-claim that adopts an Answer the same mutation clears, leftover rows during the switch-over, Fill Rest after adoption). Compare each Group's shown Answers before and after the whole mutation, once the leftover reads are gone.
 - **One read model for the GM view, the player reads and My groups** (Speculative): mostly covered by `availability.ts`.

@@ -216,78 +216,39 @@ describe("claiming a Player with Answers", () => {
   });
 });
 
-describe("an Unsaved Group where the Account plays", () => {
-  async function unsavedAndOther() {
-    const [x, y] = [await group(signInAnonymousGm), await group()];
+describe("two Unsaved Groups where the Account plays", () => {
+  async function twoUnsaved() {
+    const [a, b] = [await group(signInAnonymousGm), await group(signInAnonymousGm)];
     const account = await signInAccount(t);
-    await join(account.as, x, "Ada");
-    const inY = await join(account.as, y, "Ada");
-    return { x, account: account.as, inY };
-  }
-
-  async function sweptAfterQuietDays(days: number) {
-    vi.advanceTimersByTime(days * DAY);
-    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const inA = await join(account.as, a, "Ada");
+    await join(account.as, b, "Ada");
+    return { a, b, account: account.as, inA };
   }
 
   const changes = {
-    answers: async (account: GmClient, inY: Seat) =>
-      await answer(account, inY, new Date(Date.now()).toISOString().slice(0, 10), "free"),
-    "fills the rest": async (account: GmClient, inY: Seat) =>
+    answering: async (account: GmClient, inA: Seat) =>
+      await answer(account, inA, new Date(Date.now()).toISOString().slice(0, 10), "free"),
+    "filling the rest": async (account: GmClient, inA: Seat) =>
       await account.mutation(api.player.fillRest, {
-        ...inY,
+        ...inA,
         month: new Date(Date.now() + 40 * DAY).toISOString().slice(0, 7),
       }),
   };
 
   for (const [name, change] of Object.entries(changes)) {
-    it(`stays while the Account ${name} in its other Groups`, async () => {
-      const { x, account, inY } = await unsavedAndOther();
+    it(`${name} in one renews that Group only`, async () => {
+      const { a, b, account, inA } = await twoUnsaved();
 
       vi.advanceTimersByTime(20 * DAY);
-      await change(account, inY);
-      await sweptAfterQuietDays(UNSAVED_GROUP_QUIET_DAYS - 5);
+      await change(account, inA);
+      vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 5) * DAY);
+      await t.mutation(internal.cleanup.sweepExpiredGroups, {});
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-      expect(await x.gm.query(api.groups.get, { groupId: x.groupId })).not.toBeNull();
+      expect(await a.gm.query(api.groups.get, { groupId: a.groupId })).not.toBeNull();
+      expect(await b.gm.query(api.groups.get, { groupId: b.groupId })).toBeNull();
     });
   }
-});
-
-describe("an Unsaved Group where the Account plays, without new Answers", () => {
-  it("expires when Fill Rest in another Group finds nothing to fill", async () => {
-    const [x, y] = [await group(signInAnonymousGm), await group()];
-    const account = await signInAccount(t);
-    await join(account.as, x, "Ada");
-    const inY = await join(account.as, y, "Ada");
-    vi.advanceTimersByTime(20 * DAY);
-    await account.as.mutation(api.player.fillRest, { ...inY, month: "2026-12" });
-
-    vi.advanceTimersByTime(20 * DAY);
-    await account.as.mutation(api.player.fillRest, { ...inY, month: "2026-12" });
-    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
-    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await x.gm.query(api.groups.get, { groupId: x.groupId })).toBeNull();
-  });
-});
-
-describe("an Unsaved Group where the Account plays, after a clear that changes nothing", () => {
-  it("expires on schedule", async () => {
-    const [x, y] = [await group(signInAnonymousGm), await group()];
-    const account = await signInAccount(t);
-    await join(account.as, x, "Ada");
-    const inY = await join(account.as, y, "Ada");
-
-    vi.advanceTimersByTime(20 * DAY);
-    await answer(account.as, inY, "2026-11-30", null);
-    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
-    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await x.gm.query(api.groups.get, { groupId: x.groupId })).toBeNull();
-  });
 });
 
 describe("releasing a Claimed Player", () => {
@@ -558,24 +519,6 @@ describe("switching existing Accounts over", () => {
 
     expect((await answersOf(account, inY, "2025-01"))?.["2025-01-01"]).toBe("busy");
     expect((await answersOf(account, inX, "2025-12"))?.["2025-12-31"]).toBe("busy");
-  });
-
-  it("expires an Unsaved Group when an Answer given again only moves older rows", async () => {
-    const { x, y, account, seat, inX, inY } = await legacyAccount();
-    const unsaved = await group(signInAnonymousGm);
-    const inUnsaved = await seat(unsaved);
-    const date = "2026-11-28";
-    await seedLegacyAnswers(x, inX, { [date]: "free" });
-    await seedLegacyAnswers(y, inY, { [date]: "free" });
-    await seedLegacyAnswers(unsaved, inUnsaved, { [date]: "free" });
-
-    vi.advanceTimersByTime(20 * DAY);
-    await answer(account, inX, date, "free");
-    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
-    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await unsaved.gm.query(api.groups.get, { groupId: unsaved.groupId })).toBeNull();
   });
 
   it("leaves the Answers of Players without an Account where they are", async () => {

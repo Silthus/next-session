@@ -65,7 +65,7 @@ A Group's usual start time, length, time zone and location. A new Group starts a
 _Avoid_: settings (in copy), event details, venue, all-day
 
 **Expiry**:
-The moment an Unsaved Group is deleted for inactivity. Any GM or Player activity on the Group pushes it out again, and so does a change to the Answers of an Account that plays in it, made in any of its Groups.
+The moment an Unsaved Group is deleted for inactivity. Any GM or Player activity on the Group pushes it out again. An Answer an Account gives in another of its Groups does not, though the Group shows it.
 _Avoid_: TTL, timeout, cleanup date
 
 ### Scheduling
