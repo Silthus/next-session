@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer } from "../shared/answers";
 import { UNDO_WINDOW_MS } from "../shared/sessions";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   expectErrorCode,
   type GmClient,
   newBackend,
+  seedSession,
   signedInGmWithGroup,
   signInAccount,
   type TestBackend,
@@ -16,6 +17,7 @@ const NOW = Date.UTC(2026, 9, 3, 23, 30);
 const MONTH = "2026-10";
 const NIGHT = "2026-10-17";
 const OTHER_NIGHT = "2026-10-18";
+const PAST_NIGHT = "2026-10-01";
 const DAY = 86_400_000;
 
 let t: TestBackend;
@@ -186,6 +188,35 @@ describe("a published Session blocks the night in the player's other Groups", ()
 
     expect(await answersOf(account, inY)).toEqual({ [NIGHT]: "free" });
     expect(await playingNightsOf(account, inY)).toEqual({});
+  });
+});
+
+describe("Sessions published before playing nights existed", () => {
+  it("block their night once the backfill runs, and past or Cancelled ones block nothing", async () => {
+    const { x, account, userId, inX, inY } = await playerInTwoGroups();
+    await answer(account, inX, OTHER_NIGHT, "free");
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("accountAnswers", { userId, date: PAST_NIGHT, answer: "free" }),
+    );
+    await seedSession(t, x.groupId, NIGHT, { published: { state: "scheduled", revision: 1 } });
+    await seedSession(t, x.groupId, OTHER_NIGHT, {
+      state: "cancelled",
+      published: { state: "cancelled", revision: 2 },
+    });
+    await seedSession(t, x.groupId, PAST_NIGHT, {
+      published: { state: "scheduled", revision: 1 },
+    });
+
+    await t.mutation(internal.backfill.blockPublishedSessions, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await answersOf(account, inY)).toEqual({
+      [PAST_NIGHT]: "free",
+      [NIGHT]: "busy",
+      [OTHER_NIGHT]: "free",
+    });
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 });
 

@@ -2,13 +2,15 @@ import type { GenericDatabaseWriter, GenericDataModel } from "convex/server";
 import { v, type GenericId } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
+import { todayUtc } from "../shared/dates";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { moveToAccount } from "./availability";
+import { moveToAccount, sessionPublished } from "./availability";
 import { widenedSnapshot } from "./sessionLifecycle";
 
 export const BACKFILL_PAGE_SIZE = 100;
 const RETIRED_MAIL_STATES = "sessionMailStates";
 const ANSWERS_MOVED_PER_RUN = 400;
+const SESSIONS_BLOCKED_PER_RUN = 10;
 
 export const publishLegacySessions = internalMutation({
   args: { cursor: v.optional(v.string()) },
@@ -71,6 +73,26 @@ export const moveClaimedAnswersToAccounts = internalMutation({
         moved: total,
       });
     }
+    return null;
+  },
+});
+
+export const blockPublishedSessions = internalMutation({
+  args: { cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("sessions")
+      .withIndex("by_date", (q) => q.gte("date", todayUtc(Date.now())))
+      .paginate({ cursor: cursor ?? null, numItems: SESSIONS_BLOCKED_PER_RUN });
+    for (const session of page) {
+      const group = await ctx.db.get("groups", session.groupId);
+      if (group !== null) await sessionPublished(ctx, session, group);
+    }
+    if (!isDone)
+      await ctx.scheduler.runAfter(0, internal.backfill.blockPublishedSessions, {
+        cursor: continueCursor,
+      });
     return null;
   },
 });
