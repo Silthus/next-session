@@ -214,7 +214,7 @@ The only module that reads or writes `answers` ([shared availability](architectu
 - `setAnswer(ctx, player, date, answer | null)`: upsert, or delete on `null`, for `player.answer`.
 - `fillRest(ctx, player, month, today)`: writes `busy` to each unanswered bookable date of the month, for `player.fillRest`.
 - `deleteAnswersOf(ctx, playerId)`: a removed Player's Answers, for `roster.removePlayer`.
-- `deleteAnswerBatchIn(ctx, groupId, batchSize) → boolean`: one batch of a deleted Group's Answers, for `deleteChildBatch` in `convex/model/groups.ts`; `false` once none are left.
+- `deleteAnswerBatchIn(ctx, groupId, batchSize) → boolean`: one batch of a deleted Group's Answers, for `deleteChildBatch` in `convex/model/groups.ts`. `true` when the batch deleted at least one Answer, `false` when it found none.
 
 ### Public functions
 
