@@ -292,6 +292,56 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account.as, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
+  it("lets a deleted Group's leftover nights stop no claim from blocking", async () => {
+    const [x, z] = [await group("Dragons"), await group("Chess")];
+    const account = await signInAccount(t);
+    const inZ = await join(account.as, z, "Ada");
+    await answer(account.as, inZ, NIGHT, "free");
+    await t.run(async (ctx) => {
+      const gone = await ctx.db.insert("groups", {
+        ownerId: account.userId,
+        name: "Gone",
+        shareToken: "gone",
+      });
+      const sessionId = await ctx.db.insert("sessions", { groupId: gone, date: NIGHT });
+      await ctx.db.insert("playingNights", {
+        userId: account.userId,
+        date: NIGHT,
+        groupId: gone,
+        sessionId,
+      });
+      await ctx.db.delete("groups", gone);
+    });
+    await schedule(x);
+    await settle();
+
+    await join(account.as, x, "Ada");
+
+    expect(await playingNightsOf(account.as, inZ)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("keeps a player's block through a republish while they also run another Group that night", async () => {
+    const [own, poker, chess] = [
+      await group("Dragons"),
+      await group("Poker"),
+      await group("Chess"),
+    ];
+    const inPoker = await join(own.gm, poker, "Gwen");
+    const inChess = await join(own.gm, chess, "Gwen");
+    await answer(own.gm, inPoker, NIGHT, "free");
+    await schedule(poker);
+    await settle();
+    const ownSession = await schedule(own);
+    await settle();
+
+    await poker.gm.mutation(api.groups.rename, { groupId: poker.groupId, name: "Poker Club" });
+    await settle();
+    await cancel(own, ownSession);
+    await settle();
+
+    expect(await playingNightsOf(own.gm, inChess)).toEqual({ [NIGHT]: "Poker Club" });
+  });
+
   it("keeps the GM's block when the GM keeps a name with a busy Answer", async () => {
     const [x, y] = [await group("Dragons"), await group("Poker")];
     const gmInY = await join(x.gm, y, "Gwen");
