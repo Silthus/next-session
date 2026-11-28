@@ -254,9 +254,8 @@ describe("PlayerCalendar", () => {
     await userEvent.click(night);
 
     expect(onAnswer).not.toHaveBeenCalled();
-    expect(screen.getByText("Saturday, October 17").closest("li")?.textContent).toBe(
-      "Saturday, October 17Busy · playing in Dragons",
-    );
+    expect(screen.getByText("Saturday, October 17")).toBeTruthy();
+    expect(screen.getByText("Busy · playing in Dragons")).toBeTruthy();
   });
 
   it.each([

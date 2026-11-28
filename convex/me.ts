@@ -4,7 +4,7 @@ import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT, MAX_GROUPS_PER_GM } from "../shared/li
 import { randomToken } from "../shared/randomToken";
 import type { Doc } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { openDateCount } from "./availability";
+import { openDateCounts } from "./availability";
 import { remindersConfigured } from "./mail";
 import { currentAccount, requireAccount } from "./model/access";
 import { enforceRateLimit } from "./model/rateLimits";
@@ -85,17 +85,23 @@ async function groupsPlayedBy(ctx: QueryCtx, account: Doc<"users">, today: IsoDa
     .query("players")
     .withIndex("by_userId_and_groupId", (q) => q.eq("userId", account._id))
     .take(MAX_CLAIMED_PLAYERS_PER_ACCOUNT);
-  const cards = await Promise.all(claimedPlayers.map((player) => playingCard(ctx, player, today)));
+  const { first, last } = bookingWindow(today);
+  const openDates = await openDateCounts(ctx, account._id, claimedPlayers, first, last);
+  const cards = await Promise.all(
+    claimedPlayers.map((player) => playingCard(ctx, player, today, openDates.get(player._id) ?? 0)),
+  );
   return cards.filter((card) => card !== null);
 }
 
-async function playingCard(ctx: QueryCtx, player: Doc<"players">, today: IsoDate) {
+async function playingCard(
+  ctx: QueryCtx,
+  player: Doc<"players">,
+  today: IsoDate,
+  openDates: number,
+) {
   const group = await ctx.db.get("groups", player.groupId);
   if (group === null) return null;
-  const [upcomingSessions, openDates] = await Promise.all([
-    upcomingSessionsOf(ctx, group, today),
-    openDatesOf(ctx, player, today),
-  ]);
+  const upcomingSessions = await upcomingSessionsOf(ctx, group, today);
   return {
     groupId: group._id,
     name: group.name,
@@ -117,11 +123,6 @@ async function upcomingSessionsOf(ctx: QueryCtx, group: Doc<"groups">, today: Is
     ...datedSessionOf(session),
     ...sessionTimeAndPlace(group, session),
   }));
-}
-
-async function openDatesOf(ctx: QueryCtx, player: Doc<"players">, today: IsoDate) {
-  const { first, last } = bookingWindow(today);
-  return await openDateCount(ctx, player, first, last);
 }
 
 export const notificationSettings = query({

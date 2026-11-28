@@ -60,7 +60,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - player.answers: whoever holds a Share Link reads one unclaimed Player's Answers for a month, and an Account its own Claimed Player's
   handler: answers in player.ts
   trust: visitor
-- player.playingNights: an Account reads, for its own Claimed Player, which nights of a month another of its Groups plays and that Group's name; anyone else reads null for a Claimed Player and nothing for an unclaimed one
+- player.playingNights: an Account reads, for its own Claimed Player, which nights of a month from today on another of its Groups plays and that Group's name; anyone else reads null for a Claimed Player and nothing for an unclaimed one
   handler: playingNights in player.ts
   trust: visitor
 - player.join: whoever holds a Share Link adds a name to the Roster; an Account caller claims it
@@ -151,7 +151,7 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - answers switch-over: the deploy job starts it after every successful Convex deploy from main, even when the Worker deploy or smoke fails; it moves each Claimed Player's Answers onto its Account, busy over maybe over free where the Account's Groups disagree, and changes nothing once done
   handler: moveClaimedAnswersToAccounts in backfill.ts
   trust: operator
-- playing nights backfill: the operator runs it once after the Session blocks deploy, so Sessions published before then block their night in their players' other Groups; a rerun only rewrites the same rows
+- playing nights backfill: the operator runs it once after the Session blocks deploy, so Sessions published before then block their night in their players' other Groups; it keeps its start date across runs and leaves a Session that already has rows as it is
   handler: blockPublishedSessions in backfill.ts
   trust: operator
 - reminder backfill: the operator runs it once at switch-on to schedule Reminders for upcoming Sessions published while Reminders were off

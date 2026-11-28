@@ -412,9 +412,10 @@ function PlayerAnswers({
   const month = visibleMonth(requestedMonth, today);
   const { playerId } = player;
   const answers = useQuery(api.player.answers, { shareToken, playerId, month });
+  const kept = group.claimedPlayerId === playerId;
   const playingNights = useQuery(
     api.player.playingNights,
-    group.claimedPlayerId === playerId ? { shareToken, playerId, month } : "skip",
+    kept ? { shareToken, playerId, month } : "skip",
   );
   const saveAnswer = useMutation(api.player.answer).withOptimisticUpdate((store, args) => {
     const query = { shareToken, playerId, month: monthOf(args.date) };
@@ -464,7 +465,7 @@ function PlayerAnswers({
       playerName={player.name}
       month={month}
       today={today}
-      answers={answers}
+      answers={kept && playingNights === undefined ? undefined : answers}
       playingNights={playingNights ?? undefined}
       sessions={group.sessions}
       timeZone={group.timeZone}

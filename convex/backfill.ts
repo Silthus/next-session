@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { todayUtc } from "../shared/dates";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { moveToAccount, sessionPublished } from "./availability";
+import { hasPlayingNights, moveToAccount, sessionPublished } from "./availability";
 import { widenedSnapshot } from "./sessionLifecycle";
 
 export const BACKFILL_PAGE_SIZE = 100;
@@ -78,20 +78,24 @@ export const moveClaimedAnswersToAccounts = internalMutation({
 });
 
 export const blockPublishedSessions = internalMutation({
-  args: { cursor: v.optional(v.string()) },
+  args: { cursor: v.optional(v.string()), from: v.optional(v.string()) },
   returns: v.null(),
-  handler: async (ctx, { cursor }) => {
+  handler: async (ctx, args) => {
+    const from = args.from ?? todayUtc(Date.now());
     const { page, isDone, continueCursor } = await ctx.db
       .query("sessions")
-      .withIndex("by_date", (q) => q.gte("date", todayUtc(Date.now())))
-      .paginate({ cursor: cursor ?? null, numItems: SESSIONS_BLOCKED_PER_RUN });
+      .withIndex("by_date", (q) => q.gte("date", from))
+      .paginate({ cursor: args.cursor ?? null, numItems: SESSIONS_BLOCKED_PER_RUN });
     for (const session of page) {
       const group = await ctx.db.get("groups", session.groupId);
-      if (group !== null) await sessionPublished(ctx, session, group);
+      if (group === null || (await hasPlayingNights(ctx, session))) continue;
+      await sessionPublished(ctx, session, group);
     }
-    if (!isDone)
+    if (isDone) console.log(`Playing nights backfill: done for Sessions from ${from}`);
+    else
       await ctx.scheduler.runAfter(0, internal.backfill.blockPublishedSessions, {
         cursor: continueCursor,
+        from,
       });
     return null;
   },

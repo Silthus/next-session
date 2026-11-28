@@ -145,6 +145,8 @@ beforeEach(() => {
   queries["player:group"] = roster;
   queries["player:answers2026-10"] = {};
   queries["player:answers2026-11"] = {};
+  queries["player:playingNights2026-10"] = {};
+  queries["player:playingNights2026-11"] = {};
   rememberPlayer(groupId, { playerId, name: "Ana" });
   account.status = "signedOut";
   account.email = undefined;
@@ -535,12 +537,16 @@ describe("a night the player plays in another Group", () => {
     expect(screen.getByText("Busy · playing in Dragons")).toBeTruthy();
   });
 
-  it("asks for no playing nights for a Player the caller does not keep", async () => {
-    queries["player:group"] = roster;
+  it("offers no night to tap until it knows which nights the player plays elsewhere", async () => {
+    delete queries["player:playingNights2026-10"];
     renderPage();
 
-    await screen.findByRole("button", { name: /^Saturday, October 17: Busy$/ });
-    expect(subscriptions.filter((key) => key.startsWith("player:playingNights"))).toEqual([]);
+    await screen.findAllByText("Thursday Crew");
+    expect(screen.queryByRole("button", { name: /^Saturday, October 17/ })).toBeNull();
+
+    updateQuery("player:playingNights2026-10", { "2026-10-17": "Dragons" });
+
+    expect(await screen.findByRole("button", { name: saturday })).toBeTruthy();
   });
 });
 

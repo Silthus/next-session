@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
-import { monthOf, todayUtc, type IsoDate } from "../shared/dates";
+import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
 import { openAsGm, signInAnonymousGm, signUpAccount, waitUntilPublished } from "./helpers";
 
 const PUBLISH_WAIT_MS = 60_000;
@@ -8,10 +8,13 @@ const screenshotDir = process.env.E2E_SCREENSHOTS;
 
 test.use({ viewport: { width: 390, height: 844 } });
 
+const month = addMonths(monthOf(todayUtc(Date.now())), 1);
+const night: IsoDate = `${month}-15`;
+
 async function seedGroup(name: string) {
   const gm = await signInAnonymousGm();
   await gm.client.mutation(api.groups.rename, { groupId: gm.groupId, name });
-  return { gm, link: `/s/${gm.shareToken}` };
+  return { gm, link: `/s/${gm.shareToken}?month=${month}` };
 }
 
 function dayLabel(date: IsoDate) {
@@ -40,7 +43,6 @@ test("a Session one Group publishes keeps the player busy that night in their ot
   page,
 }) => {
   test.setTimeout(180_000);
-  const night = todayUtc(Date.now());
   const [dragons, poker] = [await seedGroup("Dragon Table"), await seedGroup("Poker Night")];
   const account = await signUpAccount();
   const [inDragons, inPoker] = await Promise.all(
@@ -82,7 +84,7 @@ test("a Session one Group publishes keeps the player busy that night in their ot
   await test.step("the other Group's GM sees only busy", async () => {
     const view = await poker.gm.client.query(api.schedule.month, {
       groupId: poker.gm.groupId,
-      month: monthOf(night),
+      month,
     });
     expect(view?.answers.filter((row) => row.playerId === inPoker!.playerId)).toEqual([
       { playerId: inPoker!.playerId, date: night, answer: "busy" },

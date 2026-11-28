@@ -168,6 +168,56 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account, inY)).toEqual({});
   });
 
+  it("keeps the first Group that plays a night when another Group schedules it too", async () => {
+    const { x, y, account, inX, inY } = await playerInTwoGroups();
+    await schedule(x);
+    await settle();
+
+    await schedule(y);
+    await settle();
+    await y.gm.mutation(api.groups.rename, { groupId: y.groupId, name: "Poker Club" });
+    await settle();
+
+    expect(await answersOf(account, inX)).toEqual({ [NIGHT]: "free" });
+    expect(await playingNightsOf(account, inX)).toEqual({});
+    expect(await answersOf(account, inY)).toEqual({ [NIGHT]: "busy" });
+  });
+
+  it("blocks the night for a player who joins after the Session published", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    const account = await signInAccount(t);
+    const inY = await join(account.as, y, "Ada");
+    await answer(account.as, inY, NIGHT, "free");
+    await schedule(x);
+    await settle();
+
+    await join(account.as, x, "Ada");
+
+    expect(await answersOf(account.as, inY)).toEqual({ [NIGHT]: "busy" });
+  });
+
+  it("blocks the night again when Undo keeps the Group the player removed", async () => {
+    const { x, account, inX, inY } = await playerInTwoGroups();
+    await schedule(x);
+    await settle();
+
+    await account.mutation(api.player.removeFromMyGroups, { groupId: x.groupId });
+    await account.mutation(api.player.claim, inX);
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("keeps the night blocked when the player moves the claim to another name in the Group", async () => {
+    const { x, account, inY } = await playerInTwoGroups();
+    const other = await join(t, x, "Ada B");
+    await schedule(x);
+    await settle();
+
+    await account.mutation(api.player.claim, other);
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
   it.each([
     [
       "Not you?",
@@ -220,7 +270,42 @@ describe("Sessions published before playing nights existed", () => {
   });
 });
 
+describe("the playing nights backfill", () => {
+  it("leaves a Session that published on this code as it published", async () => {
+    const { x, account, inX, inY } = await playerInTwoGroups();
+    await schedule(x);
+    await settle();
+    await answer(account, inX, NIGHT, "busy");
+    await seedSession(t, x.groupId, OTHER_NIGHT, {
+      published: { state: "scheduled", revision: 1 },
+    });
+
+    await t.mutation(internal.backfill.blockPublishedSessions, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+});
+
 describe("playing nights stay cheap to read", () => {
+  it("reads the Account's playing nights once for all of My groups", async () => {
+    t = newBackend({ transactionLimits: { documentsRead: 4_000 } });
+    const { x, account, userId } = await playerInTwoGroups();
+    const sessionId = await schedule(x);
+    for (const name of ["C", "D", "E", "F", "G", "H"])
+      await join(account, await group(name), "Ada");
+    await t.run(async (ctx) => {
+      for (let night = 0; night < 600; night++) {
+        const date = new Date(NOW + (night % 80) * DAY).toISOString().slice(0, 10);
+        await ctx.db.insert("playingNights", { userId, date, groupId: x.groupId, sessionId });
+      }
+    });
+
+    const mine = await account.query(api.me.groups, { today: "2026-10-03" });
+
+    expect(mine?.playing).toHaveLength(8);
+  });
+
   it("reads only upcoming nights when the player leaves a Group", async () => {
     t = newBackend({ transactionLimits: { documentsRead: 1_000 } });
     const { x, account, userId, inY } = await playerInTwoGroups();
@@ -247,6 +332,22 @@ describe("only the player sees why a night is blocked", () => {
     await settle();
 
     expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("names no Group for a night already past", async () => {
+    const { x, account, userId, inY } = await playerInTwoGroups();
+    const sessionId = await schedule(x);
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("playingNights", {
+          userId,
+          date: PAST_NIGHT,
+          groupId: x.groupId,
+          sessionId,
+        }),
+    );
+
+    expect(await playingNightsOf(account, inY)).toEqual({});
   });
 
   it("shows the other Players of the Group only that the player is busy", async () => {
