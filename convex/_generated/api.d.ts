@@ -10,6 +10,7 @@
 
 import type * as account from "../account.js";
 import type * as auth from "../auth.js";
+import type * as availability from "../availability.js";
 import type * as backfill from "../backfill.js";
 import type * as calendarFiles from "../calendarFiles.js";
 import type * as cleanup from "../cleanup.js";
@@ -57,6 +58,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   account: typeof account;
   auth: typeof auth;
+  availability: typeof availability;
   backfill: typeof backfill;
   calendarFiles: typeof calendarFiles;
   cleanup: typeof cleanup;
