@@ -1280,6 +1280,10 @@ describe("roster.releasePlayer", () => {
       const rows = await unlockRows();
       expect(rows).toHaveLength(kept);
       expect(rows.at(-1)!.userId).toBe(player.userId);
+      const oldestKept = await t.run(
+        async (ctx) => (await ctx.db.get("users", rows[0]!.userId))?.email,
+      );
+      expect(oldestKept).toBe(earlier === kept ? "old-1@example.com" : "old-0@example.com");
     },
   );
 
