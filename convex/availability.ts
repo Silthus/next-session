@@ -71,9 +71,12 @@ export async function setAnswer(
   date: IsoDate,
   answer: Answer | null,
 ): Promise<boolean> {
-  if (player.userId === undefined) return await putPlayerAnswer(ctx, player, date, answer);
-  const moved = await moveLeftoversIn(ctx, player.userId, { first: date, last: date });
-  return (await putAccountAnswer(ctx, player.userId, date, answer)) || moved > 0;
+  const { userId } = player;
+  if (userId === undefined) return await putPlayerAnswer(ctx, player, date, answer);
+  const seen = await answersSeenOn(ctx, userId, date);
+  await moveLeftoversIn(ctx, userId, { first: date, last: date });
+  await putAccountAnswer(ctx, userId, date, answer);
+  return seen.some((before) => before !== answer);
 }
 
 export async function fillRest(
@@ -202,10 +205,20 @@ const moreCautious: Merge = (shared, incoming) =>
 async function moveLeftoversIn(ctx: MutationCtx, userId: Id<"users">, span: Span) {
   const claimed = await claimedPlayersOf(ctx, userId);
   const rows = (await Promise.all(claimed.map(({ _id }) => playerRows(ctx, _id, span)))).flat();
-  if (rows.length > 0) {
-    await moveOntoAccount(ctx, userId, rows, moreCautious, await sharedIn(ctx, userId, span));
-  }
-  return rows.length;
+  if (rows.length === 0) return;
+  await moveOntoAccount(ctx, userId, rows, moreCautious, await sharedIn(ctx, userId, span));
+}
+
+async function answersSeenOn(ctx: QueryCtx, userId: Id<"users">, date: IsoDate) {
+  const shared = (await accountRow(ctx, userId, date))?.answer ?? null;
+  const claimed = await claimedPlayersOf(ctx, userId);
+  return await Promise.all(
+    claimed.map(async ({ _id }) => {
+      const [leftover] = await playerRows(ctx, _id, { first: date, last: date });
+      if (leftover === undefined) return shared;
+      return shared === null ? leftover.answer : moreCautious(shared, leftover.answer);
+    }),
+  );
 }
 
 async function leftoversIn(
