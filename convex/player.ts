@@ -208,13 +208,15 @@ export const answer = mutation({
   returns: answered,
   handler: async (ctx, { shareToken, playerId, date, answer }) => {
     const { group, player } = await playerOnShareLink(ctx, shareToken, playerId);
-    ensureAnswersAs(player, await currentAccount(ctx));
+    const account = await currentAccount(ctx);
+    ensureAnswersAs(player, account);
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
+    const joins = account !== null && (await claimedPlayerIn(ctx, account._id, group._id)) === null;
     const kept = await keepForAccountCaller(ctx, group, player);
     if (await isPlayingElsewhere(ctx, kept ?? player, date)) fail({ code: "PLAYING_ELSEWHERE" });
     await setAnswer(ctx, kept ?? player, date, answer);
-    if (kept !== null) await keptWithAnswer(ctx, kept, date);
+    if (kept !== null && joins) await keptWithAnswer(ctx, kept, group, date);
     await touchGroup(ctx, group);
     return { keptNow: kept !== null };
   },

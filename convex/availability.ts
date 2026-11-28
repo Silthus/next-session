@@ -146,10 +146,11 @@ export async function blockMissingNights(
 export async function keptWithAnswer(
   ctx: MutationCtx,
   player: Doc<"players">,
+  group: Doc<"groups">,
   date: IsoDate,
 ): Promise<void> {
   const { userId } = player;
-  if (userId === undefined) return;
+  if (userId === undefined || userId === group.ownerId) return;
   const span = { first: date, last: date };
   const own = await nightsOf(ctx, userId, span);
   await deleteNights(

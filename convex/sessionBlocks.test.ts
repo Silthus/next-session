@@ -230,6 +230,29 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
+  it("keeps the night blocked when the player moves the claim with a busy Answer", async () => {
+    const { x, account, inY } = await playerInTwoGroups();
+    const other = await join(t, x, "Ada B");
+    await schedule(x);
+    await settle();
+
+    await answer(account, other, NIGHT, "busy");
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("keeps the GM's block when the GM keeps a name with a busy Answer", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    const gmInY = await join(x.gm, y, "Gwen");
+    const seat = await join(t, x, "Gwen");
+    await schedule(x);
+    await settle();
+
+    await answer(x.gm, seat, NIGHT, "busy");
+
+    expect(await playingNightsOf(x.gm, gmInY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
   it("blocks the night when the Answer that keeps a name says free", async () => {
     const [x, y] = [await group("Dragons"), await group("Poker")];
     const account = await signInAccount(t);
