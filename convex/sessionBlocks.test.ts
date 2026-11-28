@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer } from "../shared/answers";
+import { monthDays } from "../shared/dates";
+import { MAX_PLAYERS_PER_GROUP } from "../shared/limits";
 import { UNDO_WINDOW_MS } from "../shared/sessions";
 import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -293,31 +295,20 @@ describe("a published Session blocks the night in the player's other Groups", ()
   });
 
   it("lets a deleted Group's leftover nights stop no claim from blocking", async () => {
-    const [x, z] = [await group("Dragons"), await group("Chess")];
+    const [x, y, gone] = [await group("Dragons"), await group("Chess"), await group("Gone")];
     const account = await signInAccount(t);
-    const inZ = await join(account.as, z, "Ada");
-    await answer(account.as, inZ, NIGHT, "free");
-    await t.run(async (ctx) => {
-      const gone = await ctx.db.insert("groups", {
-        ownerId: account.userId,
-        name: "Gone",
-        shareToken: "gone",
-      });
-      const sessionId = await ctx.db.insert("sessions", { groupId: gone, date: NIGHT });
-      await ctx.db.insert("playingNights", {
-        userId: account.userId,
-        date: NIGHT,
-        groupId: gone,
-        sessionId,
-      });
-      await ctx.db.delete("groups", gone);
-    });
+    const inY = await join(account.as, y, "Ada");
+    await answer(account.as, inY, NIGHT, "free");
+    await join(account.as, gone, "Ada");
+    await schedule(gone);
     await schedule(x);
     await settle();
+    expect(await playingNightsOf(account.as, inY)).toEqual({ [NIGHT]: "Gone" });
 
+    await gone.gm.mutation(api.groups.remove, { groupId: gone.groupId });
     await join(account.as, x, "Ada");
 
-    expect(await playingNightsOf(account.as, inZ)).toEqual({ [NIGHT]: "Dragons" });
+    expect(await playingNightsOf(account.as, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
   it("keeps a player's block through a republish while they also run another Group that night", async () => {
@@ -441,6 +432,55 @@ describe("playing nights stay cheap to read", () => {
   });
 });
 
+describe("the GM month view stays within Convex's read limits", () => {
+  async function rosterPlayingElsewhere(groups: number, nights: string[]) {
+    const poker = await group("Poker");
+    const elsewhere = await t.run(async (ctx) => {
+      const rows = [];
+      for (let index = 0; index < groups; index++) {
+        const groupId = await ctx.db.insert("groups", {
+          ownerId: poker.gmId,
+          name: `G${index}`,
+          shareToken: `g${index}`,
+        });
+        for (const date of nights) {
+          const sessionId = await ctx.db.insert("sessions", { groupId, date });
+          rows.push({ groupId, date, sessionId });
+        }
+      }
+      return rows;
+    });
+    await t.run(async (ctx) => {
+      for (let index = 0; index < MAX_PLAYERS_PER_GROUP; index++) {
+        const userId = await ctx.db.insert("users", { email: `p${index}@example.com` });
+        const name = `P${index}`;
+        const { groupId } = poker;
+        await ctx.db.insert("players", { groupId, name, nameKey: name.toLowerCase(), userId });
+        for (const row of elsewhere) await ctx.db.insert("playingNights", { userId, ...row });
+      }
+    });
+    const view = await poker.gm.query(api.schedule.month, { groupId: poker.groupId, month: MONTH });
+    return view?.answers.map(({ answer }) => answer);
+  }
+
+  it("reads at most two rows a night for an Account that runs 11 Groups on it", async () => {
+    t = newBackend({ transactionLimits: { documentsRead: 3_000 } });
+
+    const answers = await rosterPlayingElsewhere(11, [NIGHT, OTHER_NIGHT, "2026-10-24"]);
+
+    expect(answers).toEqual(Array(MAX_PLAYERS_PER_GROUP * 3).fill("busy"));
+  });
+
+  it("stays within the query limit for a full Roster playing elsewhere every night", async () => {
+    t = newBackend({ transactionLimits: true });
+    const nights = monthDays(MONTH).slice(1);
+
+    const answers = await rosterPlayingElsewhere(1, nights);
+
+    expect(answers).toEqual(Array(MAX_PLAYERS_PER_GROUP * nights.length).fill("busy"));
+  }, 60_000);
+});
+
 describe("only the player sees why a night is blocked", () => {
   it("names the Group the player plays in on that night", async () => {
     const { x, account, inY } = await playerInTwoGroups();
@@ -478,6 +518,35 @@ describe("only the player sees why a night is blocked", () => {
     expect(overlay?.days[NIGHT]).toBeUndefined();
     expect(await playingNightsOf(t, inY)).toBeNull();
     expect(await playingNightsOf(t, visitor)).toEqual({});
+  });
+});
+
+describe("a deleted Group's nights block nothing while its cleanup waits", () => {
+  async function ranDeletedGroup() {
+    const [gone, y] = [await group("Gone"), await group("Poker")];
+    const seat = await join(t, y, "Gwen");
+    await schedule(gone);
+    await settle();
+    await gone.gm.mutation(api.groups.remove, { groupId: gone.groupId });
+    return { seat, gm: gone.gm };
+  }
+
+  it("takes the first Answer that keeps a name on that night", async () => {
+    const { seat, gm } = await ranDeletedGroup();
+
+    await answer(gm, seat, NIGHT, "free");
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await answersOf(gm, seat)).toEqual({ [NIGHT]: "free" });
+  });
+
+  it("fills that night with Fill Rest", async () => {
+    const { seat, gm } = await ranDeletedGroup();
+
+    await gm.mutation(api.player.fillRest, { ...seat, month: MONTH });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect((await answersOf(gm, seat))?.[NIGHT]).toBe("busy");
   });
 });
 
