@@ -3,10 +3,12 @@ import { v, type GenericId } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, type MutationCtx } from "./_generated/server";
+import { moveToAccount } from "./availability";
 import { widenedSnapshot } from "./sessionLifecycle";
 
 export const BACKFILL_PAGE_SIZE = 100;
 const RETIRED_MAIL_STATES = "sessionMailStates";
+const ANSWERS_MOVED_PER_RUN = 400;
 
 export const publishLegacySessions = internalMutation({
   args: { cursor: v.optional(v.string()) },
@@ -41,6 +43,34 @@ export const widenPublishedSnapshots = internalMutation({
       await ctx.scheduler.runAfter(0, internal.backfill.widenPublishedSnapshots, {
         cursor: continueCursor,
       });
+    return null;
+  },
+});
+
+export const moveClaimedAnswersToAccounts = internalMutation({
+  args: { cursor: v.optional(v.string()), moved: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor, moved = 0 }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("players")
+      .paginate({ cursor: cursor ?? null, numItems: BACKFILL_PAGE_SIZE });
+    let budget = ANSWERS_MOVED_PER_RUN;
+    for (const player of page) budget -= await moveToAccount(ctx, player, budget);
+    const total = moved + ANSWERS_MOVED_PER_RUN - budget;
+    if (budget === 0) {
+      console.log(`Answers switch-over: ${total} Answers moved, continuing on the same page`);
+      await ctx.scheduler.runAfter(0, internal.backfill.moveClaimedAnswersToAccounts, {
+        cursor,
+        moved: total,
+      });
+    } else if (isDone) {
+      console.log(`Answers switch-over: done, ${total} Answers moved onto their Accounts`);
+    } else {
+      await ctx.scheduler.runAfter(0, internal.backfill.moveClaimedAnswersToAccounts, {
+        cursor: continueCursor,
+        moved: total,
+      });
+    }
     return null;
   },
 });

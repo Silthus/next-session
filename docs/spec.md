@@ -131,6 +131,12 @@ export default defineSchema({
     .index("by_groupId_and_date", ["groupId", "date"])
     .index("by_playerId_and_date", ["playerId", "date"]),
 
+  accountAnswers: defineTable({
+    userId: v.id("users"), // the Account whose Claimed Players share these Answers (ADR-0016)
+    date: v.string(), // YYYY-MM-DD, UTC calendar date
+    answer: answerValue,
+  }).index("by_userId_and_date", ["userId", "date"]),
+
   sessions: defineTable({
     groupId: v.id("groups"),
     date: v.string(),
@@ -171,7 +177,7 @@ Invariants (each one has a backend test):
 
 1. Every Group has exactly one owner, and `ownerId` is required.
 2. `shareToken` is unique across Groups. New tokens are 10 characters from `A-Za-z0-9_-` (60 bits), minted with up to 5 attempts against `by_shareToken`. Legacy Lonir tokens are 8 characters, so the length tells them apart ([ADR-0005](adr/0005-legacy-share-links-redirect-to-lonir.md)).
-3. A Group has at most one Session per date, cancelled ones included, and at most one Answer per Player per date.
+3. A Group has at most one Session per date, cancelled ones included, and at most one Answer per Player per date. An Account has at most one Answer per date.
 4. `expiresAt` is set if and only if the owner is an Anonymous GM.
 5. An Anonymous GM owns at least one Group. Deleting its last Group, by hand or by Expiry, deletes the Anonymous GM and its auth rows.
 6. Names are trimmed, inner whitespace is collapsed, and they are 1 to 60 characters. `nameKey` is the lowercased name. Player names are unique per Group by `nameKey`.
@@ -179,6 +185,7 @@ Invariants (each one has a backend test):
 8. Dates are UTC calendar dates (ported from Lonir ADR-0047). The Booking Window runs from today to the last day of the current month + 2. Answers, Fill Rest, and Sessions outside it are rejected; past dates are read-only.
 9. A Player is claimed by at most one Account, and only by an Account, never an Anonymous GM. An Account claims at most one Player per Group and at most 50 Players in total. A Player row is deleted only by the GM (`roster.removePlayer`, `groups.remove`) or by its Group's Expiry; releasing a claim, **Not you?**, and signing out never delete it (§12).
 10. Every change to a Session goes through `convex/sessionLifecycle.ts` ([ADR-0013](adr/0013-sessions-publish-a-snapshot-after-the-undo-window.md)). Only its `settle` job writes `published`, no sooner than 30 seconds after the change that caused it, and `published.revision` grows by one per publish. Session mail reads only `published`. Cancel deletes a Session only when it was never published.
+11. A Claimed Player has no `answers` rows: its Answers live on its Account in `accountAnswers`, and every Group where the Account has a Claimed Player reads and writes the same Answers. A Player without an Account keeps its own `answers` rows in its Group. Claiming keeps the Account's Answers where it has them and moves the Player's rows onto the Account for the other dates; releasing copies the Account's Answers back into the Player's rows, so the Group keeps them ([ADR-0016](adr/0016-claimed-players-are-locked-and-share-one-availability.md)). Until the switch-over (Availability, §4) has moved an Account's older rows, a Claimed Player reads its Account's Answers merged with its own rows, the most cautious first.
 
 ## 4. Backend modules and functions
 
@@ -206,15 +213,19 @@ The name and Roster checks that `roster` and `player` share (`validName`, `ensur
 
 ### Availability (`convex/availability.ts`)
 
-The only module that reads or writes `answers` ([shared availability](architecture/shared-availability.md)). Endpoints keep auth, rate limits, telemetry and view shaping, and call it for the rows.
+The only module that reads or writes `answers` and `accountAnswers` ([shared availability](architecture/shared-availability.md)). Endpoints keep auth, rate limits, telemetry and view shaping, and call it for the rows. A Claimed Player's Answers are its Account's (invariant 11).
 
-- `answersOf(ctx, player, month) → Record<date, Answer>`: one Player's Answers in a month, for `player.answers` and Fill Rest.
-- `groupAnswersIn(ctx, groupId, month) → {playerId, date, answer}[]`: every Answer of a Group in a month, for `schedule.month` and `player.othersAnswers`.
+- `answersOf(ctx, player, month) → Record<date, Answer>`: one Player's Answers in a month, for `player.answers`.
+- `groupAnswersIn(ctx, groupId, month) → {playerId, date, answer}[]`: every Answer of a Group in a month, in date order, for `schedule.month` and `player.othersAnswers`. One range over the Group's rows plus one range per Claimed Player: at most 100 Players with 31 rows each.
 - `openDateCount(ctx, player, from, to) → number`: the dates in the range a Player has not answered, for `me.groups`.
-- `setAnswer(ctx, player, date, answer | null)`: upsert, or delete on `null`, for `player.answer`.
-- `fillRest(ctx, player, month, today)`: writes `busy` to each unanswered bookable date of the month, for `player.fillRest`.
-- `deleteAnswersOf(ctx, playerId)`: a removed Player's Answers, for `roster.removePlayer`.
-- `deleteAnswerBatchIn(ctx, groupId, batchSize) → boolean`: one batch of a deleted Group's Answers, for `deleteChildBatch` in `convex/model/groups.ts`. `true` when the batch deleted at least one Answer, `false` when it found none.
+- `setAnswer(ctx, player, date, answer | null)`: upsert, or delete on `null`, for `player.answer`. For a Claimed Player it writes the Account's Answer and deletes that date from the rows its Claimed Players still hold from before the switch-over, so no older row outvotes it.
+- `fillRest(ctx, player, month, today)`: writes `busy` to each unanswered bookable date of the month, for `player.fillRest`. For a Claimed Player a date counts as answered when the Account or any of its Claimed Players answered it.
+- `adoptOnClaim(ctx, userId, player)` and `leaveOnRelease(ctx, userId, player)`: called where `convex/model/players.ts` sets and clears `players.userId`, so every claim (Join, Keep, an auto-claim on answering, a claim that moves within a Group) and every release (**Not you?**, **Remove from my groups**, the GM's unlock, a moved claim) keeps invariant 11. `player.answer` and `player.fillRest` claim first and then write, so the Answer that keeps a Player lands on the Account.
+- `moveToAccount(ctx, player, limit) → number`: moves up to `limit` of a Claimed Player's rows onto its Account, the most cautious Answer (busy over maybe over free) where the Account already has one, for the switch-over.
+- `deleteAnswersOf(ctx, playerId)`: a removed Player's Answers, for `roster.removePlayer`. A Claimed Player's Answers stay on its Account for its other Groups.
+- `deleteAnswerBatchIn(ctx, groupId, batchSize) → boolean`: one batch of a deleted Group's Answers, for `deleteChildBatch` in `convex/model/groups.ts`. `true` when the batch deleted at least one Answer, `false` when it found none. The Account's Answers stay.
+
+**Switch-over.** `backfill.moveClaimedAnswersToAccounts` pages through `players` and moves each Claimed Player's rows onto its Account with `moveToAccount`, at most 400 Answers per run, continuing on the same page while a page still holds rows. Every run keeps what each Group shows unchanged or moves it toward the Account's merged Answers, and a finished run changes nothing when run again. The deploy job starts it after every deploy from `main` (§8), and it logs `Answers switch-over: done, N Answers moved onto their Accounts` when it reaches the end. Reads and writes stay correct at every step: a Claimed Player reads its Account's Answers merged with its own leftover rows, and a write clears the leftovers of that date first.
 
 ### Public functions
 
@@ -232,7 +243,7 @@ The only module that reads or writes `answers` ([shared availability](architectu
 | `schedule` | `month` | query | `{groupId, month: "YYYY-MM"}` → `{players, answers, sessions, timeAndPlace}` | The Roster, each Player with `claimed` and the claim's `claimedAt` for the lock and Unlock, the month's Answers, and every Session of the Group, Cancelled ones included (a few dozen at most), as raw rows: `{_id, date, state, published, overrides}` with the effective `startTime`, `lengthMinutes` and `location`: the Session's own, else the Group's. `overrides` names the fields the Session has of its own, for the day panel. `published` tells the optimistic cancel whether the Session disappears or turns Cancelled. `timeAndPlace` is the Group's own, with its `timeZone`. All derivation happens in `shared/monthSummary.ts` on the client |
 | `roster` | `addPlayer` | mutation | `{groupId, name}` → `Id<"players">` | Name rules, `NAME_TAKEN`, `ROSTER_FULL` |
 | | `renamePlayer` | mutation | `{playerId, name}` → `null` | Owner check through the Player's Group |
-| | `removePlayer` | mutation | `{playerId}` → `null` | Deletes the Player's Answers and its unlock rows too |
+| | `removePlayer` | mutation | `{playerId}` → `null` | Deletes the Player's Answers and its unlock rows too. A Claimed Player's Answers stay on its Account |
 | | `releasePlayer` | mutation | `{playerId, claimedAt?}` → `null` | Unlocks a Claimed Player, only the claim the GM confirmed: a `claimedAt` that no longer matches refuses with `PLAYER_CLAIMED`. It releases the claim, keeps the Player and its Answers, and records a `groupRemovals` row with this `playerId`, so its Account's answers no longer auto-claim this Player; its other names still do, and only an explicit Keep of this name clears the row. Not a Remove from my groups. A Player keeps its newest 20 unlock rows. A no-op on an unclaimed Player, without spending `gmEdit`. Rate limit `gmEdit`. Touches the Group (ADR-0016) |
 | `sessions` | `schedule` | mutation | `{groupId, date}` → `Id<"sessions">` | `OUT_OF_WINDOW` for past or outside dates, `SESSION_EXISTS` for a scheduled Session. Restores a Cancelled Session in place with its id: Undo of a cancel and Schedule again are this call |
 | | `cancel` | mutation | `{sessionId}` → `null` | `OUT_OF_WINDOW` for a past date (today still counts). Deletes a Session that was never published, else marks it Cancelled. A Cancelled Session is a no-op success |
@@ -253,7 +264,7 @@ The only module that reads or writes `answers` ([shared availability](architectu
 | | `finishSave` | mutation | `{code}` → `{groupIds}` | Account only. See §5.3 |
 | `auth` | `signIn`, `signOut`, `store` | Convex Auth | | |
 
-Internal: `groups.deleteChildren`, `cleanup.sweepExpiredGroups` (cron), `sessionLifecycle.settle` (§12.6), `backfill.publishLegacySessions` and `backfill.emptyRetiredMailStates` (run once after the Cancelled Session deploys), `backfill.widenPublishedSnapshots` (run once after the Time and place deploy: fills `start`, `end` and `summary` into every `published` at the same revision, with what the code before Time and place published: the usual 19:00 for 4 hours in Europe/Berlin and no place), `calendarFiles.groupDownload` and `calendarFiles.accountFeed` (§14), `oneTimeInvites.inviteScheduledSessions` (run once at the Resend switch-on, §15.10), `sessionMail.drainCancellations` (§15.5), `auth.keepFirstGroupTimeZone` (§5.2), `rateLimits` component setup in `convex/convex.config.ts` and limit definitions in `convex/model/rateLimits.ts`.
+Internal: `groups.deleteChildren`, `cleanup.sweepExpiredGroups` (cron), `sessionLifecycle.settle` (§12.6), `backfill.publishLegacySessions` and `backfill.emptyRetiredMailStates` (run once after the Cancelled Session deploys), `backfill.widenPublishedSnapshots` (run once after the Time and place deploy: fills `start`, `end` and `summary` into every `published` at the same revision, with what the code before Time and place published: the usual 19:00 for 4 hours in Europe/Berlin and no place), `calendarFiles.groupDownload` and `calendarFiles.accountFeed` (§14), `oneTimeInvites.inviteScheduledSessions` (run once at the Resend switch-on, §15.10), `sessionMail.drainCancellations` (§15.5), `backfill.moveClaimedAnswersToAccounts` (the switch-over, started by the deploy job, §4), `auth.keepFirstGroupTimeZone` (§5.2), `rateLimits` component setup in `convex/convex.config.ts` and limit definitions in `convex/model/rateLimits.ts`.
 
 Dropped from Lonir: workspace functions, `gmGetGroupRail` and `gmGetDateAvailability` (the client derives the rail counts and the day panel from `groups.mine` and `schedule.month`), `listSessions`, `getAvailability`, `claimMembership` (a client-only check against `player.group`), early access, consent, client errors, hand-off, activation telemetry.
 
@@ -455,6 +466,7 @@ The same workflow runs on `push` to `main`; a `deploy` job `needs: [check, e2e]`
 1. `bunx convex deploy --cmd 'bun run build' --cmd-url-env-var-name VITE_CONVEX_URL` with `CONVEX_DEPLOY_KEY`.
 2. `bunx wrangler deploy` with `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 3. Smoke: `curl https://next-session.link`. The app, a deep link and a new Share Link answer 200; a legacy `/s/<8 chars>` and a `/groups/...` link answer 302 to the same path on Lonir; a Calendar download for an unknown `/cal/s/<token>.ics` and a Calendar feed for an unknown `/cal/a/<token>.ics` answer 404 with an empty body through the Worker and Convex. The empty body is what tells the calendar routes apart from Convex's own 404 for an unrouted path, which carries a message.
+4. `bunx convex run backfill:moveClaimedAnswersToAccounts` with `CONVEX_DEPLOY_KEY` starts the Answers switch-over (§4). It is idempotent, so every deploy runs it; once the Convex logs show it done, a later change can drop this step and the leftover-row reads.
 
 Secrets, set once with `gh secret set` by the deploy ticket from the env files on Michael's machine (never echoed): `CONVEX_DEPLOY_KEY` (from `CONVEX_PROD_DEPLOY_KEY` in `~/.config/next-session/deploy-keys.env`), `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (from `~/.config/next-session/cloudflare.env`). Convex env on prod: `SITE_URL=https://next-session.link`, `JWT_PRIVATE_KEY`, `JWKS`. On dev `helpful-mastiff-82`: the same keys with `SITE_URL=http://localhost:5173`.
 
@@ -580,11 +592,11 @@ type DatedSession = { date: IsoDate; state: "scheduled" | "cancelled" };
 
 `today` is the client's UTC date from `useTodayUtc`, so the subscription reruns at midnight even when nothing is written; a Session that just passed drops out and `openDates` shrinks without a database change. The server accepts `today` only within one day of its own UTC date and otherwise uses its own, so a wrong clock cannot widen the Booking Window. A test changes `today` across midnight with no write in between and sees both values move.
 
-`upcomingSessions` are the first five Sessions from `today` on, read as an index range on `by_groupId_and_date`. A Cancelled Session counts toward the five and drops out once `today` passes its date. `openDates` is the number of bookable dates from `today` to the end of the Booking Window minus the Claimed Player's Answers in that range, read on `by_playerId_and_date`. A Group the Account runs and plays in shows in both lists. A claim whose Group was deleted while `groups.deleteChildren` is still running is skipped.
+`upcomingSessions` are the first five Sessions from `today` on, read as an index range on `by_groupId_and_date`. A Cancelled Session counts toward the five and drops out once `today` passes its date. `openDates` is the number of bookable dates from `today` to the end of the Booking Window minus the Account's Answers in that range, read on `by_userId_and_date` together with the Claimed Player's leftover rows on `by_playerId_and_date` (invariant 11). A Group the Account runs and plays in shows in both lists. A claim whose Group was deleted while `groups.deleteChildren` is still running is skipped.
 
 Every read is bounded. Running Groups come from `by_ownerId` with `.take(50)`; invariant 7 holds that cap, now also on Save (§5.3). Playing Groups come from `by_userId_and_groupId` with `.take(50)`, the claim cap. Per running Group: the Group and at most 5 Sessions. Per playing Group: the Group, the Player, at most 5 Sessions, and at most 92 Answers. The worst case is 50 × 6 + 50 × 99, about 5,300 documents, inside Convex's per-query read limits. An Account already above 50 Groups from a Save before this change sees its oldest 50 here; the GM surface still lists them all.
 
-Unchanged: `roster.removePlayer` deletes the Player with its Answers, so the claim goes with the row; `groups.remove` and Expiry delete Players in batches the same way. Deleting an Account stays out of v1.
+Unchanged: `roster.removePlayer` deletes the Player, so the claim goes with the row, and a Claimed Player's Answers stay on its Account; `groups.remove` and Expiry delete Players in batches the same way. Deleting an Account stays out of v1.
 
 ### 12.4 Player page
 

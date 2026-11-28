@@ -39,10 +39,10 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - roster.renamePlayer: a GM renames a Player of a Group they own
   handler: renamePlayer in roster.ts
   trust: signed-in user
-- roster.removePlayer: a GM removes a Player and their Answers
+- roster.removePlayer: a GM removes a Player and their Answers; a Claimed Player's Answers stay on its Account
   handler: removePlayer in roster.ts
   trust: signed-in user
-- roster.releasePlayer: a GM unlocks a Claimed Player for the Share Link and keeps its Answers
+- roster.releasePlayer: a GM unlocks a Claimed Player for the Share Link, and the Group keeps a copy of its Account's Answers
   handler: releasePlayer in roster.ts
   trust: signed-in user
 - sessions.schedule: a GM picks a date in the Booking Window as a Session, or restores its Cancelled Session
@@ -144,6 +144,9 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
   trust: operator
 - reminder job: the scheduler fires a Reminder 1 day or 2 hours before a published Session starts, and it emails the Accounts behind the Group's Claimed Players
   handler: fire in reminders.ts
+  trust: operator
+- answers switch-over: the deploy job starts it after every deploy from main; it moves each Claimed Player's Answers onto its Account, busy over maybe over free where the Account's Groups disagree, and changes nothing once done
+  handler: moveClaimedAnswersToAccounts in backfill.ts
   trust: operator
 - reminder backfill: the operator runs it once at switch-on to schedule Reminders for upcoming Sessions published while Reminders were off
   handler: scheduleUpcoming in reminders.ts

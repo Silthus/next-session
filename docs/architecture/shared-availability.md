@@ -13,7 +13,8 @@ How should Answers be stored and shared so that an Account enters them once, and
 - An Answer belongs to one Player in one Group: an `answers` row with `playerId`, `date` and free, maybe or busy (`convex/schema.ts`). An Account links to at most 50 Claimed Players through `players.userId` (`shared/limits.ts`).
 - Nine places in five files read or write `answers`: `convex/player.ts` (the player calendar, the others overlay, `writeAnswer`, and Fill Rest, which inserts on its own), `convex/schedule.ts` (the GM month view and Best Nights), `convex/me.ts` (open dates on My groups), `convex/roster.ts` and `convex/model/groups.ts` (deletes).
 - Since PR 2, `convex/availability.ts` is the only module that reads or writes `answers`; the line above is the state before it.
-- Anyone with the Share Link answers as any Player, Claimed ones included (ADR-0004, ADR-0010).
+- Since PR 1, the Share Link answers only as unclaimed Players; a Claimed Player answers only through its Account (ADR-0016, amending ADR-0004 and ADR-0010).
+- Since PR 3, a Claimed Player's Answers live on its Account in `accountAnswers`, and every Group where the Account plays reads them.
 - A Session publishes in `settle` after its 30-second Undo window (`convex/sessionLifecycle.ts`), where Session mail and Reminders hook in. A cancel inside the first Undo window deletes the Session and never publishes.
 
 ## Locked decisions
@@ -47,11 +48,12 @@ deleteAnswerBatchIn(ctx, groupId: Id<"groups">, batchSize: number): Promise<bool
 
 PR 2 added `deleteAnswerBatchIn` for the Group deletion, which drops a deleted Group's Answers in batches from `deleteChildBatch` in `convex/model/groups.ts`; the contract above had no Group-wide delete.
 
-PR 3 adds `adoptOnClaim(ctx, account, player)` and `leaveOnRelease(ctx, account, player)`, called inside the claim and release paths of `convex/model/players.ts`. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
+PR 3 adds `adoptOnClaim(ctx, userId, player)` and `leaveOnRelease(ctx, userId, player)`, called where `convex/model/players.ts` sets and clears `players.userId`, and `moveToAccount(ctx, player, limit)` for the switch-over. They take the Account's id, because a release by the GM has the Player's `userId` and no Account document. `player.answer` and `player.fillRest` now claim before they write, so the Answer that keeps a picked Player lands on the Account instead of losing to the Account's older Answer on that date. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
 
 ### Storage
 
 - PR 3: `accountAnswers { userId, date, answer }`, index `by_userId_and_date`. Invariant: a Claimed Player has no `answers` rows; its Answers live on its Account.
+- PR 3's switch-over: `backfill.moveClaimedAnswersToAccounts` moves the rows Claimed Players held before PR 3 onto their Accounts, busy over maybe over free, at most 400 per run. The deploy job starts it after every deploy, and it logs when it is done. Until then a Claimed Player reads its Account's Answers merged with its own leftover rows, the most cautious first, and a write deletes that date's leftover rows across the Account's Claimed Players, so no step reads empty or loses a write. A later change drops the leftover reads and the deploy step once the logs show the switch-over done.
 - PR 4: `playingNights { userId, date, groupId, sessionId }`, indexes `by_userId_and_date`, `by_sessionId`, `by_groupId`. A night reads busy for the Account in every Group but `groupId`; it is never written into `accountAnswers`. The rows follow the published state: written on a published schedule, deleted on a published cancel and with the Group.
 
 ### Errors
@@ -63,6 +65,7 @@ PR 3 adds `adoptOnClaim(ctx, account, player)` and `leaveOnRelease(ctx, account,
 - A player calendar reads one index range of at most 31 rows, plus PR 4's `playingNights` range.
 - The GM month view reads one range per Claimed Player, at most 100 Players with 31 rows each.
 - A switch-over or a claim merge reads at most 50 Groups × 92 Answers for one Account.
+- PR 3 as built: a player calendar reads two ranges of at most 31 rows (the Account's and the Player's leftovers). A claim reads the Player's rows and one Account row per date; a release reads the Account's and the Player's rows once. Until the leftover reads go, an answer also looks up that date in each of the Account's Claimed Players (at most 50), and Fill Rest reads one month range per Claimed Player. A switch-over run moves at most 400 Answers.
 
 ## Follow-ups
 

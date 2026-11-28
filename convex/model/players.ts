@@ -2,6 +2,7 @@ import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT, MAX_PLAYERS_PER_GROUP } from "../../sh
 import { normalizeName, type NormalizedName } from "../../shared/names";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { adoptOnClaim, leaveOnRelease } from "../availability";
 import { changeRecipientSet } from "../sessionMail";
 import { fail } from "./errors";
 
@@ -64,6 +65,7 @@ export async function claimPlayer(ctx: MutationCtx, account: Doc<"users">, playe
     else await unclaim(ctx, earlier);
     const claimedAt = Math.max(Date.now(), (player.claimedAt ?? 0) + 1);
     await ctx.db.patch("players", player._id, { userId: account._id, claimedAt });
+    await adoptOnClaim(ctx, account._id, player);
   });
   for (const removal of await removalsIn(ctx, account._id, player.groupId)) {
     if (blocks(removal, player._id)) await ctx.db.delete("groupRemovals", removal._id);
@@ -162,6 +164,7 @@ async function removalsIn(ctx: QueryCtx, accountId: Id<"users">, groupId: Id<"gr
 }
 
 async function unclaim(ctx: MutationCtx, player: Doc<"players">) {
+  if (player.userId !== undefined) await leaveOnRelease(ctx, player.userId, player);
   await ctx.db.patch("players", player._id, { userId: undefined });
 }
 

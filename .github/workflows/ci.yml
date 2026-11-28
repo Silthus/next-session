@@ -142,3 +142,8 @@ jobs:
           expect_response /ingest/ "204 "
           expect_empty_not_found /cal/s/AAAAAAAAAA.ics
           expect_empty_not_found /cal/a/AAAAAAAAAAAAAAAAAAAAAA.ics
+      - name: Move Claimed Players' Answers onto their Accounts
+        if: steps.head.outputs.current == 'true'
+        run: bunx convex run backfill:moveClaimedAnswersToAccounts
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}

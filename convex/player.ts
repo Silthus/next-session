@@ -188,9 +188,10 @@ export const answer = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    await setAnswer(ctx, player, date, answer);
+    const keptNow = await keepForAccountCaller(ctx, group, player);
+    await setAnswer(ctx, await answeringAs(ctx, player, keptNow), date, answer);
     await touchGroup(ctx, group);
-    return { keptNow: await keepForAccountCaller(ctx, group, player) };
+    return { keptNow };
   },
 });
 
@@ -202,9 +203,10 @@ export const fillRest = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    await fillRestOf(ctx, player, month, today());
+    const keptNow = await keepForAccountCaller(ctx, group, player);
+    await fillRestOf(ctx, await answeringAs(ctx, player, keptNow), month, today());
     await touchGroup(ctx, group);
-    return { keptNow: await keepForAccountCaller(ctx, group, player) };
+    return { keptNow };
   },
 });
 
@@ -251,6 +253,10 @@ async function keepForAccountCaller(
   if (account === null || !(await keepOnAnswer(ctx, account, group, player))) return false;
   await track(ctx, { name: "player_claimed", actor: account, group_id: group._id });
   return true;
+}
+
+async function answeringAs(ctx: QueryCtx, player: Doc<"players">, keptNow: boolean) {
+  return keptNow ? ((await ctx.db.get("players", player._id)) ?? player) : player;
 }
 
 async function touchGroupOf(ctx: MutationCtx, player: Doc<"players">) {

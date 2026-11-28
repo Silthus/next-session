@@ -104,7 +104,7 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
   });
 
-  await test.step("Remove keeps the Group out after another answer, and Undo restores it", async () => {
+  await test.step("Remove keeps the Group out after another answer, and Undo restores the Account's Answers", async () => {
     await page.getByRole("button", { name: "Remove from my groups" }).click();
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeHidden();
     await todayTile(page).click();
@@ -112,12 +112,9 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeHidden();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
     await page.goto("/me");
     await expect(page.getByRole("link", { name: /Thursday Crew/ })).toBeVisible();
-    await page.goto(first.link);
-    await todayTile(page).click();
-    await todayTile(page).click();
-    await answerToday(page);
   });
 
   await test.step("a second browser that logs in opens the Group as the same Player", async () => {
@@ -152,7 +149,9 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
 
   await test.step("keeping the same Player again and saying Not you? again releases again", async () => {
     await page.getByRole("button", { name: "Bea" }).click();
-    await answerToday(page);
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
+    await todayTile(page).click();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
     await expect(elsewhere.getByRole("main").getByText("Kept in My groups")).toBeVisible();
     await page.getByRole("button", { name: "Not you?" }).click();

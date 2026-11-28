@@ -27,7 +27,7 @@ A Player linked to an Account, so the Account opens the Group as that Player on 
 _Avoid_: linked player, player account, membership
 
 **Claim** / **Release**:
-Linking a Player to the signed-in Account, and undoing that link. Joining with a new name while signed in claims; **Keep this group** claims an existing name. **Not you?** and **Remove from my groups** release, and the GM unlocks a Claimed Player from the Roster, which releases it and keeps its Account from taking it back on its own. Releasing never deletes the Player, and opens it to the Share Link again.
+Linking a Player to the signed-in Account, and undoing that link. Joining with a new name while signed in claims; **Keep this group** claims an existing name. **Not you?** and **Remove from my groups** release, and the GM unlocks a Claimed Player from the Roster, which releases it and keeps its Account from taking it back on its own. Releasing never deletes the Player, and opens it to the Share Link again. Claiming keeps the Account's Answers and fills its unanswered dates from the Player's; releasing leaves the Group a copy of the Account's Answers.
 _Avoid_: adopt, unlink, leave (only the GM removes a Player)
 
 **My groups**:
@@ -71,7 +71,7 @@ _Avoid_: TTL, timeout, cleanup date
 ### Scheduling
 
 **Answer**:
-One Player's reply for one date: free, maybe, or busy. A date without an Answer is unanswered.
+One Player's reply for one date: free, maybe, or busy. A date without an Answer is unanswered. A Claimed Player's Answers belong to its Account, so every Group where the Account plays reads the same Answers (ADR-0016).
 _Avoid_: availability (for a single reply), vote, response, yes/no
 
 **Booking Window**:
@@ -138,7 +138,7 @@ _Avoid_: app tag, source
 
 - A **GM** owns zero or more **Groups**; an **Anonymous GM** owns at least one.
 - A **Group** has one **Share Link**, one **Roster**, and many **Sessions**.
-- A **Player** belongs to exactly one **Group** and gives at most one **Answer** per date.
+- A **Player** belongs to exactly one **Group** and gives at most one **Answer** per date. An **Account** gives at most one **Answer** per date, shared by all its **Claimed Players**.
 - An **Account** has at most one **Claimed Player** per **Group**; a **Player** is claimed by at most one **Account**.
 - **Save** turns the **Unsaved Groups** of an **Anonymous GM** into Groups of an **Account**, and the Anonymous GM ends.
 
