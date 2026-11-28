@@ -1,17 +1,9 @@
 import { v } from "convex/values";
-import { fillRestDates } from "../shared/answers";
-import {
-  addMonths,
-  isBookable,
-  isBookableMonth,
-  isValidMonth,
-  todayUtc,
-  type IsoDate,
-  type IsoMonth,
-} from "../shared/dates";
+import { isBookable, isBookableMonth, isValidMonth, todayUtc, type IsoDate } from "../shared/dates";
 import { MAX_PLAYERS_PER_GROUP } from "../shared/limits";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { answersOf, fillRest as fillRestOf, groupAnswersIn, setAnswer } from "./availability";
 import {
   currentAccount,
   findPlayerOnShareLink,
@@ -89,8 +81,7 @@ export const answers = query({
   handler: async (ctx, { shareToken, playerId, month }) => {
     const player = await answerablePlayerOnShareLink(ctx, shareToken, playerId);
     if (player === null || !isValidMonth(month)) return null;
-    const rows = await answersOfPlayerIn(ctx, player._id, month);
-    return Object.fromEntries(rows.map(({ date, answer }) => [date, answer]));
+    return await answersOf(ctx, player, month);
   },
 });
 
@@ -107,7 +98,7 @@ export const othersAnswers = query({
     if (player === null || !isValidMonth(month)) return null;
     const [roster, rows] = await Promise.all([
       rosterOf(ctx, player.groupId),
-      answersOfGroupIn(ctx, player.groupId, month),
+      groupAnswersIn(ctx, player.groupId, month),
     ]);
     const days: Record<IsoDate, { free: number; maybe: number }> = {};
     for (const row of rows) {
@@ -197,7 +188,7 @@ export const answer = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookable(date, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    await writeAnswer(ctx, player, date, answer);
+    await setAnswer(ctx, player, date, answer);
     await touchGroup(ctx, group);
     return { keptNow: await keepForAccountCaller(ctx, group, player) };
   },
@@ -211,16 +202,7 @@ export const fillRest = mutation({
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
-    const answered = await answersOfPlayerIn(ctx, player._id, month);
-    const unanswered = fillRestDates(month, today(), new Set(answered.map(({ date }) => date)));
-    for (const date of unanswered) {
-      await ctx.db.insert("answers", {
-        groupId: group._id,
-        playerId: player._id,
-        date,
-        answer: "busy",
-      });
-    }
+    await fillRestOf(ctx, player, month, today());
     await touchGroup(ctx, group);
     return { keptNow: await keepForAccountCaller(ctx, group, player) };
   },
@@ -295,53 +277,6 @@ async function sessionsOf(ctx: QueryCtx, group: Doc<"groups">) {
   }));
 }
 
-async function answersOfPlayerIn(ctx: QueryCtx, playerId: Id<"players">, month: IsoMonth) {
-  return await ctx.db
-    .query("answers")
-    .withIndex("by_playerId_and_date", (q) =>
-      q
-        .eq("playerId", playerId)
-        .gte("date", firstDayOf(month))
-        .lt("date", firstDayOf(addMonths(month, 1))),
-    )
-    .collect();
-}
-
-async function answersOfGroupIn(ctx: QueryCtx, groupId: Id<"groups">, month: IsoMonth) {
-  return await ctx.db
-    .query("answers")
-    .withIndex("by_groupId_and_date", (q) =>
-      q
-        .eq("groupId", groupId)
-        .gte("date", firstDayOf(month))
-        .lt("date", firstDayOf(addMonths(month, 1))),
-    )
-    .collect();
-}
-
-async function answerOn(ctx: QueryCtx, playerId: Id<"players">, date: IsoDate) {
-  return await ctx.db
-    .query("answers")
-    .withIndex("by_playerId_and_date", (q) => q.eq("playerId", playerId).eq("date", date))
-    .unique();
-}
-
-async function writeAnswer(
-  ctx: MutationCtx,
-  player: Doc<"players">,
-  date: IsoDate,
-  answer: Doc<"answers">["answer"] | null,
-) {
-  const existing = await answerOn(ctx, player._id, date);
-  if (answer === null) {
-    if (existing !== null) await ctx.db.delete("answers", existing._id);
-  } else if (existing === null) {
-    await ctx.db.insert("answers", { groupId: player.groupId, playerId: player._id, date, answer });
-  } else {
-    await ctx.db.patch("answers", existing._id, { answer });
-  }
-}
-
 async function enforceAnswerRateLimits(
   ctx: MutationCtx,
   group: Doc<"groups">,
@@ -353,8 +288,4 @@ async function enforceAnswerRateLimits(
 
 function today() {
   return todayUtc(Date.now());
-}
-
-function firstDayOf(month: IsoMonth) {
-  return `${month}-01`;
 }

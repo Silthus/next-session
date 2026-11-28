@@ -3,6 +3,7 @@ import { randomToken, SHARE_TOKEN_LENGTH, type RandomBytes } from "../../shared/
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { deleteAnswerBatchIn } from "../availability";
 import { groupDeleting } from "../sessionMail";
 import { expiryFromNow, groupByShareToken } from "./access";
 import { fail } from "./errors";
@@ -117,20 +118,11 @@ async function endAnonymousGmWithoutGroups(ctx: MutationCtx, ownerId: Id<"users"
 
 export async function deleteChildBatch(ctx: MutationCtx, groupId: Id<"groups">) {
   return (
-    (await deleteAnswerBatch(ctx, groupId)) ||
+    (await deleteAnswerBatchIn(ctx, groupId, CHILD_DELETE_BATCH_SIZE)) ||
     (await deleteSessionBatch(ctx, groupId)) ||
     (await deletePlayerBatch(ctx, groupId)) ||
     (await deleteRemovalBatch(ctx, groupId))
   );
-}
-
-async function deleteAnswerBatch(ctx: MutationCtx, groupId: Id<"groups">) {
-  const answers = await ctx.db
-    .query("answers")
-    .withIndex("by_groupId_and_date", (q) => q.eq("groupId", groupId))
-    .take(CHILD_DELETE_BATCH_SIZE);
-  for (const answer of answers) await ctx.db.delete("answers", answer._id);
-  return answers.length > 0;
 }
 
 async function deleteSessionBatch(ctx: MutationCtx, groupId: Id<"groups">) {

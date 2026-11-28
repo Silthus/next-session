@@ -12,6 +12,7 @@ How should Answers be stored and shared so that an Account enters them once, and
 
 - An Answer belongs to one Player in one Group: an `answers` row with `playerId`, `date` and free, maybe or busy (`convex/schema.ts`). An Account links to at most 50 Claimed Players through `players.userId` (`shared/limits.ts`).
 - Nine places in five files read or write `answers`: `convex/player.ts` (the player calendar, the others overlay, `writeAnswer`, and Fill Rest, which inserts on its own), `convex/schedule.ts` (the GM month view and Best Nights), `convex/me.ts` (open dates on My groups), `convex/roster.ts` and `convex/model/groups.ts` (deletes).
+- Since PR 2, `convex/availability.ts` is the only module that reads or writes `answers`; the line above is the state before it.
 - Anyone with the Share Link answers as any Player, Claimed ones included (ADR-0004, ADR-0010).
 - A Session publishes in `settle` after its 30-second Undo window (`convex/sessionLifecycle.ts`), where Session mail and Reminders hook in. A cancel inside the first Undo window deletes the Session and never publishes.
 
@@ -41,7 +42,10 @@ openDateCount(ctx, player: Doc<"players">, from: IsoDate, to: IsoDate): Promise<
 setAnswer(ctx, player: Doc<"players">, date: IsoDate, answer: Answer | null): Promise<void>;
 fillRest(ctx, player: Doc<"players">, month: IsoMonth, today: IsoDate): Promise<void>;
 deleteAnswersOf(ctx, playerId: Id<"players">): Promise<void>;
+deleteAnswerBatchIn(ctx, groupId: Id<"groups">, batchSize: number): Promise<boolean>;
 ```
+
+PR 2 added `deleteAnswerBatchIn` for the Group deletion, which drops a deleted Group's Answers in batches from `deleteChildBatch` in `convex/model/groups.ts`; the contract above had no Group-wide delete.
 
 PR 3 adds `adoptOnClaim(ctx, account, player)` and `leaveOnRelease(ctx, account, player)`, called inside the claim and release paths of `convex/model/players.ts`. PR 4 adds `sessionPublished(ctx, session, previous)`, called from `settle` next to mail and Reminders.
 

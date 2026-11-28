@@ -1,16 +1,10 @@
 import { v } from "convex/values";
-import {
-  addMonths,
-  bookingWindow,
-  monthDays,
-  monthOf,
-  todayUtc,
-  type IsoDate,
-} from "../shared/dates";
+import { bookingWindow, todayUtc, type IsoDate } from "../shared/dates";
 import { MAX_CLAIMED_PLAYERS_PER_ACCOUNT, MAX_GROUPS_PER_GM } from "../shared/limits";
 import { randomToken } from "../shared/randomToken";
-import type { Doc, Id } from "./_generated/dataModel";
+import type { Doc } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { openDateCount } from "./availability";
 import { remindersConfigured } from "./mail";
 import { currentAccount, requireAccount } from "./model/access";
 import { enforceRateLimit } from "./model/rateLimits";
@@ -100,7 +94,7 @@ async function playingCard(ctx: QueryCtx, player: Doc<"players">, today: IsoDate
   if (group === null) return null;
   const [upcomingSessions, openDates] = await Promise.all([
     upcomingSessionsOf(ctx, group, today),
-    openDatesOf(ctx, player._id, today),
+    openDatesOf(ctx, player, today),
   ]);
   return {
     groupId: group._id,
@@ -125,24 +119,9 @@ async function upcomingSessionsOf(ctx: QueryCtx, group: Doc<"groups">, today: Is
   }));
 }
 
-async function openDatesOf(ctx: QueryCtx, playerId: Id<"players">, today: IsoDate) {
+async function openDatesOf(ctx: QueryCtx, player: Doc<"players">, today: IsoDate) {
   const { first, last } = bookingWindow(today);
-  const bookableDays = daysBetween(first, last);
-  const answered = await ctx.db
-    .query("answers")
-    .withIndex("by_playerId_and_date", (q) =>
-      q.eq("playerId", playerId).gte("date", first).lte("date", last),
-    )
-    .take(bookableDays);
-  return bookableDays - answered.length;
-}
-
-function daysBetween(first: IsoDate, last: IsoDate) {
-  let days = 0;
-  for (let month = monthOf(first); month <= monthOf(last); month = addMonths(month, 1)) {
-    days += monthDays(month).filter((date) => first <= date && date <= last).length;
-  }
-  return days;
+  return await openDateCount(ctx, player, first, last);
 }
 
 export const notificationSettings = query({
