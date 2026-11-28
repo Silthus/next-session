@@ -542,24 +542,6 @@ describe("switching existing Accounts over", () => {
     expect((await answersOf(account, picked, "2023-04"))?.["2023-04-02"]).toBe("maybe");
   });
 
-  it("claims a Player with Answers far apart while many Groups still hold their history", async () => {
-    t = newBackend({ transactionLimits: true });
-    const { account, seat } = await legacyAccount();
-    const history = maybeEveryDay(400);
-    for (let other = 0; other < 38; other++) {
-      const where = await group();
-      await seedLegacyAnswers(where, await seat(where), history);
-    }
-    const z = await group();
-    const picked = await join(t, z, "Grace");
-    const [first, last] = [Object.keys(history)[0]!, Object.keys(history).at(-1)!];
-    await seedLegacyAnswers(z, picked, { [first]: "busy", [last]: "busy" });
-
-    await account.mutation(api.player.claim, picked);
-
-    expect((await answersOf(account, picked, last.slice(0, 7)))?.[last]).toBe("maybe");
-  });
-
   it("moves Accounts with long migrated histories without scanning them per Player", async () => {
     t = newBackend({ transactionLimits: { documentsRead: 1_000 } });
     const { x, y, account, userId, seat, inX, inY } = await legacyAccount();

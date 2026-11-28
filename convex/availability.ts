@@ -116,16 +116,15 @@ export async function adoptOnClaim(
   const rows = await playerRows(ctx, player._id, EVERY_DATE);
   const span = spanOf(rows);
   if (span === null) return;
-  const shared = await sharedIn(ctx, userId, span);
-  const others = await othersIn(ctx, userId, span, player._id);
-  const before = answersOfShared(shared);
-  const leftovers = leftoversOf(others);
-  const known = rows.flatMap(({ date }) =>
-    leftovers[date] === undefined ? [] : [{ date, answer: leftovers[date] }],
-  );
-  await mergeIntoShared(ctx, userId, known, moreCautious, shared);
-  await moveOntoAccount(ctx, userId, rows, keepShared, shared);
-  await renewChanged(ctx, others, before, answersOfShared(shared));
+  await renewingWhatChanges(ctx, userId, span, async () => {
+    const shared = await sharedIn(ctx, userId, span);
+    const leftovers = await leftoversIn(ctx, userId, span, player._id);
+    const known = rows.flatMap(({ date }) =>
+      leftovers[date] === undefined ? [] : [{ date, answer: leftovers[date] }],
+    );
+    await mergeIntoShared(ctx, userId, known, moreCautious, shared);
+    await moveOntoAccount(ctx, userId, rows, keepShared, shared);
+  });
 }
 
 export async function leaveOnRelease(
@@ -135,11 +134,13 @@ export async function leaveOnRelease(
 ): Promise<void> {
   const own = await playerRows(ctx, player._id, EVERY_DATE);
   const shared = await sharedIn(ctx, userId, EVERY_DATE);
-  const others = await othersIn(ctx, userId, EVERY_DATE, player._id);
-  const before = answersOfShared(shared);
-  await mergeIntoShared(ctx, userId, own, moreCautious, shared);
-  await renewChanged(ctx, others, before, answersOfShared(shared));
-  const copy = mostCautious(answersOfShared(shared), leftoversOf(others));
+  await renewingWhatChanges(ctx, userId, spanOf(own), async () => {
+    await mergeIntoShared(ctx, userId, own, moreCautious, shared);
+  });
+  const copy = mostCautious(
+    Object.fromEntries([...shared].map(([date, { answer }]) => [date, answer])),
+    await leftoversIn(ctx, userId, EVERY_DATE, player._id),
+  );
   const byDate = new Map(own.map((row) => [row.date, row]));
   for (const [date, answer] of Object.entries(copy)) {
     const row = byDate.get(date);
@@ -176,11 +177,9 @@ export async function deleteAnswersOf(ctx: MutationCtx, player: Doc<"players">):
   const span = spanOf(rows);
   const { userId } = player;
   if (userId === undefined || span === null) return await deleteRows(ctx, rows);
-  const shared = await sharedIn(ctx, userId, span);
-  const others = await othersIn(ctx, userId, span, player._id);
-  const before = answersOfShared(shared);
-  await moveOntoAccount(ctx, userId, rows, moreCautious, shared);
-  await renewChanged(ctx, others, before, answersOfShared(shared));
+  await renewingWhatChanges(ctx, userId, span, async () => {
+    await moveOntoAccount(ctx, userId, rows, moreCautious, await sharedIn(ctx, userId, span));
+  });
 }
 
 export async function deleteAnswerBatchIn(
@@ -222,54 +221,30 @@ async function moveLeftoversIn(ctx: MutationCtx, userId: Id<"users">, span: Span
 async function renewingWhatChanges(
   ctx: MutationCtx,
   userId: Id<"users">,
-  span: Span,
-  moveEveryLeftover: () => Promise<void>,
+  span: Span | null,
+  change: () => Promise<void>,
 ) {
-  const others = await othersIn(ctx, userId, span, null);
-  const before = answersFrom(await accountRows(ctx, userId, span));
-  await moveEveryLeftover();
-  const after = answersFrom(await accountRows(ctx, userId, span));
-  await renewChanged(ctx, others, before, after, { leftoversMoved: true });
-}
-
-type Others = Map<Id<"players">, { groupId: Id<"groups">; leftovers: Answers }>;
-
-async function othersIn(
-  ctx: QueryCtx,
-  userId: Id<"users">,
-  span: Span,
-  except: Id<"players"> | null,
-): Promise<Others> {
-  const claimed = (await claimedPlayersOf(ctx, userId)).filter(({ _id }) => _id !== except);
-  const others = await Promise.all(
-    claimed.map(async ({ _id, groupId }) => {
-      const leftovers = answersFrom(await playerRows(ctx, _id, span));
-      return [_id, { groupId, leftovers }] as const;
-    }),
-  );
-  return new Map(others);
-}
-
-function leftoversOf(others: Others): Answers {
-  return [...others.values()].reduce<Answers>(
-    (answers, { leftovers }) => mostCautious(answers, leftovers),
-    {},
-  );
-}
-
-async function renewChanged(
-  ctx: MutationCtx,
-  others: Others,
-  before: Answers,
-  after: Answers,
-  { leftoversMoved } = { leftoversMoved: false },
-) {
-  for (const { groupId, leftovers } of others.values()) {
-    const shown = leftoversMoved ? after : mostCautious(after, leftovers);
-    if (sameAnswers(mostCautious(before, leftovers), shown)) continue;
+  if (span === null) return await change();
+  const before = await viewsIn(ctx, userId, span);
+  await change();
+  for (const [playerId, { groupId, answers }] of await viewsIn(ctx, userId, span)) {
+    const seen = before.get(playerId)?.answers;
+    if (seen === undefined || sameAnswers(seen, answers)) continue;
     const group = await ctx.db.get("groups", groupId);
     if (group !== null) await touchGroup(ctx, group);
   }
+}
+
+async function viewsIn(ctx: QueryCtx, userId: Id<"users">, span: Span) {
+  const shared = answersFrom(await accountRows(ctx, userId, span));
+  const claimed = await claimedPlayersOf(ctx, userId);
+  const views = await Promise.all(
+    claimed.map(async ({ _id, groupId }) => {
+      const answers = mostCautious(shared, answersFrom(await playerRows(ctx, _id, span)));
+      return [_id, { groupId, answers }] as const;
+    }),
+  );
+  return new Map(views);
 }
 
 function sameAnswers(first: Answers, second: Answers) {
@@ -280,8 +255,18 @@ function sameAnswers(first: Answers, second: Answers) {
   );
 }
 
-function answersOfShared(shared: Shared): Answers {
-  return Object.fromEntries([...shared].map(([date, { answer }]) => [date, answer]));
+async function leftoversIn(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  span: Span,
+  except: Id<"players">,
+): Promise<Answers> {
+  const claimed = (await claimedPlayersOf(ctx, userId)).filter(({ _id }) => _id !== except);
+  const rows = await Promise.all(claimed.map(({ _id }) => playerRows(ctx, _id, span)));
+  return rows.reduce<Answers>(
+    (answers, ofPlayer) => mostCautious(answers, answersFrom(ofPlayer)),
+    {},
+  );
 }
 
 async function moveOntoAccount(
