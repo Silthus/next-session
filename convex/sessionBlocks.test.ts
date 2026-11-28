@@ -241,6 +241,37 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
+  it("adds no block when the player answers free after the publish and moves the claim", async () => {
+    const { x, account, inX, inY } = await playerInTwoGroups(null);
+    const other = await join(t, x, "Ada B");
+    await schedule(x);
+    await settle();
+    await answer(account, inX, NIGHT, "free");
+
+    await account.mutation(api.player.claim, other);
+
+    expect(await playingNightsOf(account, inY)).toEqual({});
+  });
+
+  it("lets a deleted Group's leftover nights block nothing while its cleanup waits", async () => {
+    const { x, account, userId, inY } = await playerInTwoGroups();
+    await t.run(async (ctx) => {
+      const gone = await ctx.db.insert("groups", {
+        ownerId: userId,
+        name: "Gone",
+        shareToken: "gone",
+      });
+      const sessionId = await ctx.db.insert("sessions", { groupId: gone, date: NIGHT });
+      await ctx.db.insert("playingNights", { userId, date: NIGHT, groupId: gone, sessionId });
+      await ctx.db.delete("groups", gone);
+    });
+
+    await schedule(x);
+    await settle();
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
   it("keeps the GM's block when the GM keeps a name with a busy Answer", async () => {
     const [x, y] = [await group("Dragons"), await group("Poker")];
     const gmInY = await join(x.gm, y, "Gwen");

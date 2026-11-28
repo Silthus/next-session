@@ -214,9 +214,10 @@ export async function adoptOnClaim(
   ctx: MutationCtx,
   userId: Id<"users">,
   player: Doc<"players">,
+  moved = false,
 ): Promise<void> {
   await mergeOnClaim(ctx, userId, player);
-  await joinNightsIn(ctx, { ...player, userId });
+  if (!moved) await joinNightsIn(ctx, { ...player, userId });
 }
 
 async function mergeOnClaim(ctx: MutationCtx, userId: Id<"users">, player: Doc<"players">) {
@@ -472,12 +473,16 @@ async function nightsElsewhere(
 }
 
 async function nightsOf(ctx: QueryCtx, userId: Id<"users">, span: Span) {
-  return await ctx.db
+  const rows = await ctx.db
     .query("playingNights")
     .withIndex("by_userId_and_date", (q) =>
       q.eq("userId", userId).gte("date", span.first).lte("date", span.last),
     )
     .collect();
+  const groupIds = [...new Set(rows.map(({ groupId }) => groupId))];
+  const groups = await Promise.all(groupIds.map((groupId) => ctx.db.get("groups", groupId)));
+  const live = new Set(groups.flatMap((group) => (group === null ? [] : [group._id])));
+  return rows.filter(({ groupId }) => live.has(groupId));
 }
 
 async function nightsOfSession(ctx: QueryCtx, sessionId: Id<"sessions">) {

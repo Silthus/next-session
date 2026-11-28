@@ -72,7 +72,7 @@ export async function claimPlayer(
       userId: claimed.userId,
       claimedAt: claimed.claimedAt,
     });
-    await adoptOnClaim(ctx, account._id, player);
+    await adoptOnClaim(ctx, account._id, player, earlier !== null);
   });
   for (const removal of await removalsIn(ctx, account._id, player.groupId)) {
     if (blocks(removal, player._id)) await ctx.db.delete("groupRemovals", removal._id);
