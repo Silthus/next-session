@@ -239,7 +239,21 @@ describe("an Unsaved Group where the Account plays", () => {
         ...inY,
         month: new Date(Date.now() + 40 * DAY).toISOString().slice(0, 7),
       }),
+    "claims a Player with Answers": async (account: GmClient) =>
+      await account.mutation(api.player.claim, await pickedWith("maybe")),
+    "keeps a Player by giving its Answer again": async (account: GmClient) => {
+      const picked = await pickedWith("maybe");
+      await answer(account, picked, today(), "maybe");
+    },
   };
+
+  const today = () => new Date(Date.now()).toISOString().slice(0, 10);
+
+  async function pickedWith(given: Answer) {
+    const picked = await join(t, await group(), "Grace");
+    await answer(t, picked, today(), given);
+    return picked;
+  }
 
   for (const [name, change] of Object.entries(changes)) {
     it(`stays while the Account ${name} in its other Groups`, async () => {
@@ -558,6 +572,41 @@ describe("switching existing Accounts over", () => {
 
     expect((await answersOf(account, inY, "2025-01"))?.["2025-01-01"]).toBe("busy");
     expect((await answersOf(account, inX, "2025-12"))?.["2025-12-31"]).toBe("busy");
+  });
+
+  it("renews only the Unsaved Groups whose Answers an Answer changes", async () => {
+    const { x, y, account, seat, inX, inY } = await legacyAccount();
+    const [changed, same] = [await group(signInAnonymousGm), await group(signInAnonymousGm)];
+    const [inChanged, inSame] = [await seat(changed), await seat(same)];
+    const date = "2026-11-28";
+    await seedLegacyAnswers(x, inX, { [date]: "busy" });
+    await seedLegacyAnswers(y, inY, { [date]: "busy" });
+    await seedLegacyAnswers(same, inSame, { [date]: "busy" });
+    await seedLegacyAnswers(changed, inChanged, { [date]: "free" });
+
+    vi.advanceTimersByTime(20 * DAY);
+    await answer(account, inX, date, "busy");
+    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
+    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await changed.gm.query(api.groups.get, { groupId: changed.groupId })).not.toBeNull();
+    expect(await same.gm.query(api.groups.get, { groupId: same.groupId })).toBeNull();
+  });
+
+  it("renews an Unsaved Group when a release shares Answers only the left Group held", async () => {
+    const { y, account, seat, inY } = await legacyAccount();
+    const unsaved = await group(signInAnonymousGm);
+    await seat(unsaved);
+    await seedLegacyAnswers(y, inY, { "2026-11-28": "busy" });
+
+    vi.advanceTimersByTime(20 * DAY);
+    await account.mutation(api.player.release, { groupId: y.groupId });
+    vi.advanceTimersByTime((UNSAVED_GROUP_QUIET_DAYS - 15) * DAY);
+    await t.mutation(internal.cleanup.sweepExpiredGroups, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await unsaved.gm.query(api.groups.get, { groupId: unsaved.groupId })).not.toBeNull();
   });
 
   it("expires an Unsaved Group when an Answer given again only moves older rows", async () => {
