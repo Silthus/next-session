@@ -67,7 +67,7 @@ export async function claimPlayer(
   await changeRecipientSet(ctx, { groupId: player.groupId, userId: account._id }, async () => {
     const earlier = await claimedPlayerIn(ctx, account._id, player.groupId);
     if (earlier === null) await ensureRoomForAnotherClaim(ctx, account._id);
-    else await unclaim(ctx, earlier);
+    else await unclaim(ctx, earlier, true);
     await ctx.db.patch("players", player._id, {
       userId: claimed.userId,
       claimedAt: claimed.claimedAt,
@@ -174,8 +174,8 @@ async function removalsIn(ctx: QueryCtx, accountId: Id<"users">, groupId: Id<"gr
     .take(MAX_REMOVALS_PER_GROUP);
 }
 
-async function unclaim(ctx: MutationCtx, player: Doc<"players">) {
-  if (player.userId !== undefined) await leaveOnRelease(ctx, player.userId, player);
+async function unclaim(ctx: MutationCtx, player: Doc<"players">, stays = false) {
+  if (player.userId !== undefined) await leaveOnRelease(ctx, player.userId, player, stays);
   await ctx.db.patch("players", player._id, { userId: undefined });
 }
 

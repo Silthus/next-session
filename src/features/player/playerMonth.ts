@@ -68,7 +68,7 @@ export function playerMonth({
       isToday: date === today,
       session: stateOn.get(date) === "scheduled",
       cancelled: stateOn.get(date) === "cancelled",
-      playingIn: playingNights[date] ?? null,
+      playingIn: isBookable(date, today) ? (playingNights[date] ?? null) : null,
     })),
     progress,
     done: progress.fillable > 0 && progress.answered === progress.fillable,

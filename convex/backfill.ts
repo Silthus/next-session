@@ -4,13 +4,13 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { todayUtc } from "../shared/dates";
 import { internalMutation, type MutationCtx } from "./_generated/server";
-import { hasPlayingNights, moveToAccount, sessionPublished } from "./availability";
+import { blockMissingNights, moveToAccount } from "./availability";
 import { widenedSnapshot } from "./sessionLifecycle";
 
 export const BACKFILL_PAGE_SIZE = 100;
 const RETIRED_MAIL_STATES = "sessionMailStates";
 const ANSWERS_MOVED_PER_RUN = 400;
-const SESSIONS_BLOCKED_PER_RUN = 10;
+const SESSIONS_BLOCKED_PER_RUN = 1;
 
 export const publishLegacySessions = internalMutation({
   args: { cursor: v.optional(v.string()) },
@@ -88,8 +88,7 @@ export const blockPublishedSessions = internalMutation({
       .paginate({ cursor: args.cursor ?? null, numItems: SESSIONS_BLOCKED_PER_RUN });
     for (const session of page) {
       const group = await ctx.db.get("groups", session.groupId);
-      if (group === null || (await hasPlayingNights(ctx, session))) continue;
-      await sessionPublished(ctx, session, group);
+      if (group !== null) await blockMissingNights(ctx, session, group);
     }
     if (isDone) console.log(`Playing nights backfill: done for Sessions from ${from}`);
     else

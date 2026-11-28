@@ -8,6 +8,7 @@ import {
   fillRest as fillRestOf,
   groupAnswersIn,
   isPlayingElsewhere,
+  keptWithAnswer,
   playingNightsIn,
   setAnswer,
 } from "./availability";
@@ -213,6 +214,7 @@ export const answer = mutation({
     const kept = await keepForAccountCaller(ctx, group, player);
     if (await isPlayingElsewhere(ctx, kept ?? player, date)) fail({ code: "PLAYING_ELSEWHERE" });
     await setAnswer(ctx, kept ?? player, date, answer);
+    if (kept !== null) await keptWithAnswer(ctx, kept, date);
     await touchGroup(ctx, group);
     return { keptNow: kept !== null };
   },

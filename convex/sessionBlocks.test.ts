@@ -218,6 +218,45 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
+  it("keeps the night blocked when the player clears the Answer and moves the claim", async () => {
+    const { x, account, inX, inY } = await playerInTwoGroups();
+    const other = await join(t, x, "Ada B");
+    await schedule(x);
+    await settle();
+    await answer(account, inX, NIGHT, null);
+
+    await account.mutation(api.player.claim, other);
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("blocks the night when the Answer that keeps a name says free", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    const account = await signInAccount(t);
+    const inY = await join(account.as, y, "Ada");
+    const seat = await join(t, x, "Ada");
+    await schedule(x);
+    await settle();
+
+    await answer(account.as, seat, NIGHT, "free");
+
+    expect(await playingNightsOf(account.as, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
+  it("leaves the night open when the Answer that keeps a name says busy", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    const account = await signInAccount(t);
+    const inY = await join(account.as, y, "Ada");
+    await answer(account.as, inY, NIGHT, "maybe");
+    const seat = await join(t, x, "Ada");
+    await schedule(x);
+    await settle();
+
+    await answer(account.as, seat, NIGHT, "busy");
+
+    expect(await playingNightsOf(account.as, inY)).toEqual({});
+  });
+
   it.each([
     [
       "Not you?",
@@ -271,6 +310,19 @@ describe("Sessions published before playing nights existed", () => {
 });
 
 describe("the playing nights backfill", () => {
+  it("blocks the rest of a Session whose late joiner blocked the night first", async () => {
+    const { x, account, inY } = await playerInTwoGroups();
+    await seedSession(t, x.groupId, NIGHT, { published: { state: "scheduled", revision: 1 } });
+    const late = await signInAccount(t);
+    await answer(late.as, await join(late.as, await group("Chess"), "Bo"), NIGHT, "free");
+    await join(late.as, x, "Bo");
+
+    await t.mutation(internal.backfill.blockPublishedSessions, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
   it("leaves a Session that published on this code as it published", async () => {
     const { x, account, inX, inY } = await playerInTwoGroups();
     await schedule(x);

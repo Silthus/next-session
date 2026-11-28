@@ -128,23 +128,35 @@ export async function sessionPublished(
   group: Doc<"groups">,
 ): Promise<void> {
   await deleteNights(ctx, await nightsOfSession(ctx, session._id));
+  await blockMissingNights(ctx, session, group);
+}
+
+export async function blockMissingNights(
+  ctx: MutationCtx,
+  session: Doc<"sessions">,
+  group: Doc<"groups">,
+): Promise<void> {
   if (session.published?.state !== "scheduled") return;
+  const blocked = new Set((await nightsOfSession(ctx, session._id)).map(({ userId }) => userId));
   for (const userId of await accountsPlayingOn(ctx, group, session.date)) {
-    await ctx.db.insert("playingNights", {
-      userId,
-      date: session.date,
-      groupId: group._id,
-      sessionId: session._id,
-    });
+    if (!blocked.has(userId)) await insertNight(ctx, userId, session);
   }
 }
 
-export async function hasPlayingNights(ctx: QueryCtx, session: Doc<"sessions">) {
-  const night = await ctx.db
-    .query("playingNights")
-    .withIndex("by_sessionId", (q) => q.eq("sessionId", session._id))
-    .first();
-  return night !== null;
+export async function keptWithAnswer(
+  ctx: MutationCtx,
+  player: Doc<"players">,
+  date: IsoDate,
+): Promise<void> {
+  const { userId } = player;
+  if (userId === undefined) return;
+  const span = { first: date, last: date };
+  const own = await nightsOf(ctx, userId, span);
+  await deleteNights(
+    ctx,
+    own.filter((night) => night.groupId === player.groupId),
+  );
+  await joinNightsIn(ctx, { ...player, userId }, span);
 }
 
 export async function deletePlayingNightBatchIn(
@@ -219,9 +231,16 @@ async function mergeOnClaim(ctx: MutationCtx, userId: Id<"users">, player: Doc<"
   await moveOntoAccount(ctx, userId, rows, keepShared, shared);
 }
 
-async function joinNightsIn(ctx: MutationCtx, player: Doc<"players"> & { userId: Id<"users"> }) {
+async function joinNightsIn(
+  ctx: MutationCtx,
+  player: Doc<"players"> & { userId: Id<"users"> },
+  only: Span = EVERY_DATE,
+) {
   const published = (await upcomingSessions(ctx, player.groupId)).filter(
-    (session) => session.published?.state === "scheduled",
+    (session) =>
+      session.published?.state === "scheduled" &&
+      only.first <= session.date &&
+      session.date <= only.last,
   );
   const span = spanOf(published);
   if (span === null) return;
@@ -233,19 +252,20 @@ async function joinNightsIn(ctx: MutationCtx, player: Doc<"players"> & { userId:
   for (const session of published) {
     const answer = answers[session.date];
     if (taken.has(session.date) || (answer !== "free" && answer !== "maybe")) continue;
-    await ctx.db.insert("playingNights", {
-      userId: player.userId,
-      date: session.date,
-      groupId: player.groupId,
-      sessionId: session._id,
-    });
+    await insertNight(ctx, player.userId, session);
   }
+}
+
+async function insertNight(ctx: MutationCtx, userId: Id<"users">, session: Doc<"sessions">) {
+  const { date, groupId, _id: sessionId } = session;
+  await ctx.db.insert("playingNights", { userId, date, groupId, sessionId });
 }
 
 export async function leaveOnRelease(
   ctx: MutationCtx,
   userId: Id<"users">,
   player: Doc<"players">,
+  stays = false,
 ): Promise<void> {
   const own = await playerRows(ctx, player._id, EVERY_DATE);
   const shared = await sharedIn(ctx, userId, EVERY_DATE);
@@ -254,7 +274,7 @@ export async function leaveOnRelease(
     Object.fromEntries([...shared].map(([date, { answer }]) => [date, answer])),
     await leftoversIn(ctx, userId, EVERY_DATE, player._id),
   );
-  await leaveNightsIn(ctx, userId, player.groupId);
+  if (!stays) await leaveNightsIn(ctx, userId, player.groupId);
   const byDate = new Map(own.map((row) => [row.date, row]));
   for (const [date, answer] of Object.entries(copy)) {
     const row = byDate.get(date);

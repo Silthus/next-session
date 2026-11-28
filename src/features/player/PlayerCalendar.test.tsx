@@ -258,6 +258,16 @@ describe("PlayerCalendar", () => {
     expect(screen.getByText("Busy · playing in Dragons")).toBeTruthy();
   });
 
+  it("names no Group for a past night the player played elsewhere", async () => {
+    renderCalendar({
+      answers: { "2026-10-01": "busy" },
+      playingNights: { "2026-10-01": "Dragons" },
+    });
+
+    expect(await tile("Thursday, October 1: Busy")).toBeTruthy();
+    expect(screen.queryByText(/playing in Dragons/)).toBeNull();
+  });
+
   it.each([
     ["explains the Cancelled mark in the legend", "cancelled", true],
     ["leaves the Cancelled mark out of the legend", "scheduled", false],
