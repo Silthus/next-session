@@ -151,9 +151,6 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
 - answers switch-over: the deploy job starts it after every successful Convex deploy from main, even when the Worker deploy or smoke fails; it moves each Claimed Player's Answers onto its Account, busy over maybe over free where the Account's Groups disagree, and changes nothing once done
   handler: moveClaimedAnswersToAccounts in backfill.ts
   trust: operator
-- playing nights backfill: the operator runs it once after the Session blocks deploy, so Sessions published before then block their night in their players' other Groups; it keeps its start date across runs, handles one Session per run, and only adds the rows a Session misses
-  handler: blockPublishedSessions in backfill.ts
-  trust: operator
 - reminder backfill: the operator runs it once at switch-on to schedule Reminders for upcoming Sessions published while Reminders were off
   handler: scheduleUpcoming in reminders.ts
   trust: operator

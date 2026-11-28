@@ -128,18 +128,9 @@ export async function sessionPublished(
   group: Doc<"groups">,
 ): Promise<void> {
   await deleteNights(ctx, await nightsOfSession(ctx, session._id));
-  await blockMissingNights(ctx, session, group);
-}
-
-export async function blockMissingNights(
-  ctx: MutationCtx,
-  session: Doc<"sessions">,
-  group: Doc<"groups">,
-): Promise<void> {
   if (session.published?.state !== "scheduled") return;
-  const blocked = new Set((await nightsOfSession(ctx, session._id)).map(({ userId }) => userId));
   for (const userId of await accountsPlayingOn(ctx, group, session.date)) {
-    if (!blocked.has(userId)) await insertNight(ctx, userId, session);
+    await insertNight(ctx, userId, session);
   }
 }
 
@@ -246,6 +237,7 @@ async function joinNightsIn(
   );
   const span = spanOf(published);
   if (span === null) return;
+  await moveLeftoversIn(ctx, player.userId, span);
   const [answers, nights] = await Promise.all([
     answersIn(ctx, player, span),
     nightsOf(ctx, player.userId, span),
@@ -434,14 +426,15 @@ function rowsByPlayer(rows: Doc<"answers">[]) {
 }
 
 async function answersIn(ctx: QueryCtx, player: Doc<"players">, span: Span) {
+  const own = await ownAnswersIn(ctx, player, span);
+  if (player.userId === undefined) return own;
+  return { ...own, ...busyOn(await nightsElsewhere(ctx, player.userId, player.groupId, span)) };
+}
+
+async function ownAnswersIn(ctx: QueryCtx, player: Doc<"players">, span: Span) {
   const own = answersFrom(await playerRows(ctx, player._id, span));
-  const { userId } = player;
-  if (userId === undefined) return own;
-  const [shared, nights] = await Promise.all([
-    accountRows(ctx, userId, span),
-    nightsElsewhere(ctx, userId, player.groupId, span),
-  ]);
-  return { ...mostCautious(answersFrom(shared), own), ...busyOn(nights) };
+  if (player.userId === undefined) return own;
+  return mostCautious(answersFrom(await accountRows(ctx, player.userId, span)), own);
 }
 
 async function accountsPlayingOn(ctx: QueryCtx, group: Doc<"groups">, date: IsoDate) {
@@ -450,10 +443,12 @@ async function accountsPlayingOn(ctx: QueryCtx, group: Doc<"groups">, date: IsoD
     .withIndex("by_groupId_and_nameKey", (q) => q.eq("groupId", group._id))
     .take(MAX_PLAYERS_PER_GROUP);
   const playing = new Set<Id<"users">>();
+  const day = { first: date, last: date };
   for (const player of roster) {
     if (player.userId === undefined) continue;
-    const answer = (await answersIn(ctx, player, { first: date, last: date }))[date];
-    if (answer === "free" || answer === "maybe") playing.add(player.userId);
+    const answer = (await ownAnswersIn(ctx, player, day))[date];
+    if (answer !== "free" && answer !== "maybe") continue;
+    if (!(await playsElsewhere(ctx, player.userId, group._id, day))) playing.add(player.userId);
   }
   const gm = await ctx.db.get("users", group.ownerId);
   if (gm !== null && gm.isAnonymous !== true) playing.add(gm._id);
@@ -472,17 +467,25 @@ async function nightsElsewhere(
   );
 }
 
+async function playsElsewhere(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  groupId: Id<"groups">,
+  day: Span,
+) {
+  for (const night of await nightsElsewhere(ctx, userId, groupId, day)) {
+    if ((await ctx.db.get("groups", night.groupId)) !== null) return true;
+  }
+  return false;
+}
+
 async function nightsOf(ctx: QueryCtx, userId: Id<"users">, span: Span) {
-  const rows = await ctx.db
+  return await ctx.db
     .query("playingNights")
     .withIndex("by_userId_and_date", (q) =>
       q.eq("userId", userId).gte("date", span.first).lte("date", span.last),
     )
     .collect();
-  const groupIds = [...new Set(rows.map(({ groupId }) => groupId))];
-  const groups = await Promise.all(groupIds.map((groupId) => ctx.db.get("groups", groupId)));
-  const live = new Set(groups.flatMap((group) => (group === null ? [] : [group._id])));
-  return rows.filter(({ groupId }) => live.has(groupId));
 }
 
 async function nightsOfSession(ctx: QueryCtx, sessionId: Id<"sessions">) {

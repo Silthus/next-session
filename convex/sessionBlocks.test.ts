@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Answer } from "../shared/answers";
 import { UNDO_WINDOW_MS } from "../shared/sessions";
-import { api, internal } from "./_generated/api";
+import { api } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
   expectErrorCode,
   type GmClient,
   newBackend,
-  seedSession,
   signedInGmWithGroup,
   signInAccount,
   type TestBackend,
@@ -272,6 +271,27 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 
+  it("blocks the night by a free Answer still waiting for the switch-over in another Group", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    const account = await signInAccount(t);
+    const inY = await join(account.as, y, "Ada");
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("answers", {
+          groupId: y.groupId,
+          playerId: inY.playerId,
+          date: NIGHT,
+          answer: "free",
+        }),
+    );
+    await schedule(x);
+    await settle();
+
+    await join(account.as, x, "Ada");
+
+    expect(await playingNightsOf(account.as, inY)).toEqual({ [NIGHT]: "Dragons" });
+  });
+
   it("keeps the GM's block when the GM keeps a name with a busy Answer", async () => {
     const [x, y] = [await group("Dragons"), await group("Poker")];
     const gmInY = await join(x.gm, y, "Gwen");
@@ -331,65 +351,6 @@ describe("a published Session blocks the night in the player's other Groups", ()
 
     expect(await answersOf(account, inY)).toEqual({ [NIGHT]: "free" });
     expect(await playingNightsOf(account, inY)).toEqual({});
-  });
-});
-
-describe("Sessions published before playing nights existed", () => {
-  it("block their night once the backfill runs, and past or Cancelled ones block nothing", async () => {
-    const { x, account, userId, inX, inY } = await playerInTwoGroups();
-    await answer(account, inX, OTHER_NIGHT, "free");
-    await t.run(
-      async (ctx) =>
-        await ctx.db.insert("accountAnswers", { userId, date: PAST_NIGHT, answer: "free" }),
-    );
-    await seedSession(t, x.groupId, NIGHT, { published: { state: "scheduled", revision: 1 } });
-    await seedSession(t, x.groupId, OTHER_NIGHT, {
-      state: "cancelled",
-      published: { state: "cancelled", revision: 2 },
-    });
-    await seedSession(t, x.groupId, PAST_NIGHT, {
-      published: { state: "scheduled", revision: 1 },
-    });
-
-    await t.mutation(internal.backfill.blockPublishedSessions, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await answersOf(account, inY)).toEqual({
-      [PAST_NIGHT]: "free",
-      [NIGHT]: "busy",
-      [OTHER_NIGHT]: "free",
-    });
-    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
-  });
-});
-
-describe("the playing nights backfill", () => {
-  it("blocks the rest of a Session whose late joiner blocked the night first", async () => {
-    const { x, account, inY } = await playerInTwoGroups();
-    await seedSession(t, x.groupId, NIGHT, { published: { state: "scheduled", revision: 1 } });
-    const late = await signInAccount(t);
-    await answer(late.as, await join(late.as, await group("Chess"), "Bo"), NIGHT, "free");
-    await join(late.as, x, "Bo");
-
-    await t.mutation(internal.backfill.blockPublishedSessions, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
-  });
-
-  it("leaves a Session that published on this code as it published", async () => {
-    const { x, account, inX, inY } = await playerInTwoGroups();
-    await schedule(x);
-    await settle();
-    await answer(account, inX, NIGHT, "busy");
-    await seedSession(t, x.groupId, OTHER_NIGHT, {
-      published: { state: "scheduled", revision: 1 },
-    });
-
-    await t.mutation(internal.backfill.blockPublishedSessions, {});
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-    expect(await playingNightsOf(account, inY)).toEqual({ [NIGHT]: "Dragons" });
   });
 });
 
