@@ -1,11 +1,10 @@
 import {
-  useCallback,
   useId,
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent,
-  type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
 } from "react";
@@ -14,50 +13,73 @@ import { createPortal } from "react-dom";
 const GAP = 6;
 const EDGE = 8;
 
+type Opener = { id: string; anchor: HTMLElement; close: () => void };
+
+let openers: readonly Opener[] = [];
 let keyboardLast = false;
-let closeOpenNote: (() => void) | null = null;
+const listeners = new Set<() => void>();
+
+function publish(next: readonly Opener[]) {
+  openers = next;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const currentOpeners = () => openers;
+
 if (typeof document !== "undefined") {
-  document.addEventListener("keydown", () => (keyboardLast = true), true);
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      keyboardLast = true;
+      const shown = openers.at(-1);
+      if (event.key !== "Escape" || !shown || !inView(shown.anchor)) return;
+      event.stopPropagation();
+      shown.close();
+    },
+    true,
+  );
   document.addEventListener("pointerdown", () => (keyboardLast = false), true);
 }
 
-export function useHoverNote() {
+export function useHoverNote(enabled = true) {
   const id = useId();
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const active = enabled && (hovered || focused) && trigger?.isConnected === true;
 
-  const close = useCallback(() => {
-    setHovered(false);
-    setFocused(false);
-  }, []);
-  const openOn = (element: HTMLElement) => {
-    if (closeOpenNote !== close) closeOpenNote?.();
-    closeOpenNote = close;
-    setTrigger(element);
-  };
+  useLayoutEffect(() => {
+    if (!active || !trigger) return;
+    const close = () => {
+      setHovered(false);
+      setFocused(false);
+    };
+    publish([...openers.filter((opener) => opener.id !== id), { id, anchor: trigger, close }]);
+    return () => publish(openers.filter((opener) => opener.id !== id));
+  }, [active, trigger, id]);
+
+  const shown = useSyncExternalStore(subscribe, currentOpeners, currentOpeners).at(-1)?.id === id;
 
   const triggerProps = {
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType === "touch") return;
-      openOn(event.currentTarget);
+      setTrigger(event.currentTarget);
       setHovered(true);
     },
     onPointerLeave: () => setHovered(false),
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (!keyboardLast) return;
-      openOn(event.currentTarget);
+      setTrigger(event.currentTarget);
       setFocused(true);
     },
     onBlur: () => setFocused(false),
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key !== "Escape" || !(hovered || focused)) return;
-      event.stopPropagation();
-      close();
-    },
   };
-  const open = (hovered || focused) && trigger?.isConnected === true;
-  return { id, anchor: open ? trigger : null, trigger: triggerProps };
+  return { id, anchor: active && shown ? trigger : null, trigger: triggerProps };
 }
 
 export function HoverNote({
@@ -74,18 +96,18 @@ export function HoverNote({
   useLayoutEffect(() => {
     const shown = note.current;
     if (!anchor || !shown) return;
-    const clips = clippingAncestors(anchor);
     let frame = 0;
     const place = () => {
       const box = anchor.getBoundingClientRect();
+      const { clientWidth: viewWidth, clientHeight: viewHeight } = document.documentElement;
       const { offsetWidth: width, offsetHeight: height } = shown;
-      const roomBelow = window.innerHeight - EDGE - box.bottom - GAP;
+      const roomBelow = viewHeight - EDGE - box.bottom - GAP;
       const roomAbove = box.top - GAP - EDGE;
       const below = height <= roomBelow || roomBelow >= roomAbove;
       const top = below ? box.bottom + GAP : box.top - GAP - height;
-      shown.style.left = `${String(clamp(box.left, EDGE, window.innerWidth - EDGE - width))}px`;
-      shown.style.top = `${String(clamp(top, EDGE, window.innerHeight - EDGE - height))}px`;
-      shown.style.visibility = inView(box, clips) ? "visible" : "hidden";
+      shown.style.left = `${String(clamp(box.left, EDGE, viewWidth - EDGE - width))}px`;
+      shown.style.top = `${String(clamp(top, EDGE, viewHeight - EDGE - height))}px`;
+      shown.style.visibility = inView(anchor) ? "visible" : "hidden";
       frame = requestAnimationFrame(place);
     };
     place();
@@ -110,17 +132,14 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(value, max));
 }
 
-function clippingAncestors(anchor: HTMLElement) {
-  const clips: HTMLElement[] = [];
+function inView(anchor: HTMLElement) {
+  const box = anchor.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const clips = [{ top: 0, left: 0, bottom: clientHeight, right: clientWidth }];
   for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
-    if (getComputedStyle(parent).overflow !== "visible") clips.push(parent);
+    if (getComputedStyle(parent).overflow !== "visible") clips.push(parent.getBoundingClientRect());
   }
-  return clips;
-}
-
-function inView(box: DOMRect, clips: HTMLElement[]) {
-  const viewport = { top: 0, left: 0, bottom: window.innerHeight, right: window.innerWidth };
-  return [viewport, ...clips.map((clip) => clip.getBoundingClientRect())].every(
+  return clips.every(
     (clip) =>
       box.bottom >= clip.top &&
       box.top <= clip.bottom &&

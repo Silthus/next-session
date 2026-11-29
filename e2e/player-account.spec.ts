@@ -281,13 +281,37 @@ test("the GM's note on a kept name hides once its row scrolls out of the Roster"
   const roster = page.getByRole("region", { name: /^Players/ });
   const note = page.getByRole("tooltip").filter({ hasText: "Kept by an account" });
 
+  const list = roster.getByRole("list");
+  const scrollList = (to: "top" | "bottom") =>
+    list.evaluate((element, end) => {
+      element.scrollTo({ top: end === "top" ? 0 : element.scrollHeight });
+    }, to);
+  const escapesReachingThePage = () =>
+    page.evaluate(() => (window as unknown as { escapes: number }).escapes);
+  await page.evaluate(() => {
+    const counter = window as unknown as { escapes: number };
+    counter.escapes = 0;
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") counter.escapes += 1;
+    });
+  });
+
+  await scrollList("bottom");
   await roster.getByRole("button", { name: "Add player" }).focus();
   await page.keyboard.press("Tab");
   await expect(note).toBeInViewport({ ratio: 1 });
 
-  await roster.getByRole("list").evaluate((list) => list.scrollTo({ top: list.scrollHeight }));
+  await scrollList("bottom");
   await expect(note).toBeHidden();
   await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  expect(await escapesReachingThePage()).toBe(1);
+
+  await scrollList("top");
+  await expect(note).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(note).toBeHidden();
+  expect(await escapesReachingThePage()).toBe(1);
 });
 
 test("an Anonymous GM saves their own Group first, then answers as their locked name", async ({

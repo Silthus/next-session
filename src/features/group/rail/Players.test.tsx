@@ -329,11 +329,26 @@ describe("Players", () => {
     ]);
 
     await userEvent.unhover(benLink);
-    await userEvent.tab();
-    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("tooltip").textContent).toBe(
+      "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
+    );
+
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(within(card).getByRole("button", { name: "Unlock" })).toBeTruthy();
+    expect(document.activeElement).toBe(anaLink);
+  });
+
+  it("closes a pointer-opened note on Escape while focus is elsewhere", async () => {
+    const { card } = renderPlayers(
+      monthWith({ players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }] }),
+    );
+    within(card).getByRole("button", { name: "Add player" }).focus();
+    await userEvent.hover(within(card).getByRole("img", { name: "Kept by an account" }));
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("asks before unlocking a Claimed Player for the Share Link", async () => {

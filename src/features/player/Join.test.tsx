@@ -127,6 +127,21 @@ describe("Join", () => {
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
+  it("keeps a locked chip's keyboard note while the pointer crosses an unlocked chip", async () => {
+    renderJoin({ players: [ana, { ...ben, locked: true }] });
+    const locked = await screen.findByRole("button", { name: "Ben, locked" });
+    for (let tabs = 0; tabs < 5 && document.activeElement !== locked; tabs++) {
+      await userEvent.tab();
+    }
+
+    await userEvent.hover(screen.getByRole("button", { name: "Ana" }));
+    await userEvent.unhover(screen.getByRole("button", { name: "Ana" }));
+
+    expect(screen.getByRole("tooltip").textContent).toBe(
+      "Kept by an account. Only that account can answer as Ben.",
+    );
+  });
+
   it("explains a locked name beside its chip", async () => {
     renderJoin({
       players: [ana, { ...ben, locked: true }],

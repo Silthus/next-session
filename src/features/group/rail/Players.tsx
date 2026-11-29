@@ -143,7 +143,7 @@ function PlayerItem({
   const more = useRef<HTMLButtonElement>(null);
   const refocusMore = useRef(false);
   const actionsId = useId();
-  const note = useHoverNote();
+  const note = useHoverNote(player.claimed === true);
   const backToView = () => {
     refocusMore.current = true;
     setMode("view");

@@ -211,7 +211,7 @@ function PlayerChip({
   describedBy: string | undefined;
   onPick: (player: RosterPlayer) => void;
 }) {
-  const note = useHoverNote();
+  const note = useHoverNote(player.locked === true);
   return (
     <>
       <button
