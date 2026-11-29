@@ -184,6 +184,43 @@ describe("a published Session blocks the night in the player's other Groups", ()
     expect(await answersOf(account, inY)).toEqual({ [NIGHT]: "busy" });
   });
 
+  it("shows the GM the night the player sees when both Groups the GM runs play it", async () => {
+    const x = await group("Dragons");
+    const yId = await x.gm.mutation(api.groups.create, {});
+    const y = { ...x, groupId: yId };
+    const gwen = await join(x.gm, x, "Gwen");
+    await answer(x.gm, gwen, NIGHT, "free");
+
+    await schedule(x);
+    await settle();
+    await schedule(y);
+    await settle();
+
+    expect(await gmSees(x, gwen.playerId)).toEqual(await answersOf(x.gm, gwen));
+  });
+
+  it("counts a published night as set on My groups only in the Group that does not play it", async () => {
+    const [x, y] = [await group("Dragons"), await group("Poker")];
+    await join(x.gm, x, "Gwen");
+    await join(x.gm, y, "Gwen");
+    const openDates = async () =>
+      Object.fromEntries(
+        ((await x.gm.query(api.me.groups, { today: "2026-10-03" }))?.playing ?? []).map((card) => [
+          card.groupId,
+          card.openDates,
+        ]),
+      );
+    const before = await openDates();
+
+    await schedule(x);
+    await settle();
+
+    expect(await openDates()).toEqual({
+      [x.groupId]: before[x.groupId],
+      [y.groupId]: (before[y.groupId] ?? 0) - 1,
+    });
+  });
+
   it("blocks the night for a player who joins after the Session published", async () => {
     const [x, y] = [await group("Dragons"), await group("Poker")];
     const account = await signInAccount(t);
