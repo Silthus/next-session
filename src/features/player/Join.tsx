@@ -9,7 +9,6 @@ import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Eyebrow } from "../../ui/Eyebrow";
-import { HoverNote, useHoverNote } from "../../ui/HoverNote";
 import { IconLink } from "../../ui/icons";
 import { focusRing, pressable } from "../../ui/interactive";
 import { PageShell } from "../../ui/PageShell";
@@ -211,36 +210,35 @@ function PlayerChip({
   describedBy: string | undefined;
   onPick: (player: RosterPlayer) => void;
 }) {
-  const note = useHoverNote(player.locked === true);
+  const noteId = useId();
+  const note = player.locked
+    ? `Kept by an account. Only that account can answer as ${player.name}.`
+    : undefined;
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => onPick(player)}
-        disabled={disabled}
-        aria-describedby={
-          [describedBy, player.locked && note.id].filter(Boolean).join(" ") || undefined
-        }
-        aria-label={player.locked ? `${player.name}, locked` : undefined}
-        className={cn(
-          "flex min-h-11 max-w-full items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-1.5 text-sm font-semibold hover:border-accent hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-60",
-          pressable,
-          highlighted
-            ? "animate-pop border-accent bg-accent-soft ring-2 ring-accent"
-            : "border-line bg-paper",
-        )}
-        {...note.trigger}
-      >
-        <Avatar name={player.name} size="sm" />
-        <span className="min-w-0 wrap-anywhere">{player.name}</span>
-        {player.locked && <IconLink className="shrink-0 text-ink-3" />}
-      </button>
-      {player.locked && (
-        <HoverNote id={note.id} anchor={note.anchor}>
-          Kept by an account. Only that account can answer as {player.name}.
-        </HoverNote>
+    <button
+      type="button"
+      onClick={() => onPick(player)}
+      disabled={disabled}
+      title={note}
+      aria-describedby={[describedBy, note && noteId].filter(Boolean).join(" ") || undefined}
+      aria-label={player.locked ? `${player.name}, locked` : undefined}
+      className={cn(
+        "flex min-h-11 max-w-full items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-1.5 text-sm font-semibold hover:border-accent hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-60",
+        pressable,
+        highlighted
+          ? "animate-pop border-accent bg-accent-soft ring-2 ring-accent"
+          : "border-line bg-paper",
       )}
-    </>
+    >
+      <Avatar name={player.name} size="sm" />
+      <span className="min-w-0 wrap-anywhere">{player.name}</span>
+      {player.locked && <IconLink className="shrink-0 text-ink-3" />}
+      {note && (
+        <span id={noteId} hidden>
+          {note}
+        </span>
+      )}
+    </button>
   );
 }
 

@@ -83,63 +83,14 @@ describe("Join", () => {
   it("says on hover what a locked name means", async () => {
     renderJoin({ players: [ana, { ...ben, locked: true }] });
 
-    expect(
-      await screen.findByRole("button", {
-        name: "Ben, locked",
-        description: "Kept by an account. Only that account can answer as Ben.",
-      }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    await userEvent.hover(screen.getByRole("button", { name: "Ben, locked" }));
-
-    expect(screen.getByRole("tooltip").textContent).toBe(
+    const chip = await screen.findByRole("button", {
+      name: "Ben, locked",
+      description: "Kept by an account. Only that account can answer as Ben.",
+    });
+    expect(chip.getAttribute("title")).toBe(
       "Kept by an account. Only that account can answer as Ben.",
     );
-  });
-
-  it("drops the hover on a chip that was unlocked while the pointer left", async () => {
-    function LockToggle() {
-      const [locked, setLocked] = useState(true);
-      return (
-        <>
-          <button type="button" onClick={() => setLocked(!locked)}>
-            Toggle lock
-          </button>
-          <Join
-            groupName="Thursday Crew"
-            players={[ana, { ...ben, locked }]}
-            onPick={vi.fn()}
-            onJoin={vi.fn(() => Promise.resolve())}
-          />
-        </>
-      );
-    }
-    renderInRouter(() => <LockToggle />);
-    const toggle = await screen.findByRole("button", { name: "Toggle lock" });
-    await userEvent.hover(screen.getByRole("button", { name: "Ben, locked" }));
-    toggle.focus();
-
-    await userEvent.keyboard("{Enter}");
-    await userEvent.unhover(screen.getByRole("button", { name: "Ben" }));
-    await userEvent.keyboard("{Enter}");
-
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  });
-
-  it("keeps a locked chip's keyboard note while the pointer crosses an unlocked chip", async () => {
-    renderJoin({ players: [ana, { ...ben, locked: true }] });
-    const locked = await screen.findByRole("button", { name: "Ben, locked" });
-    for (let tabs = 0; tabs < 5 && document.activeElement !== locked; tabs++) {
-      await userEvent.tab();
-    }
-
-    const note = "Kept by an account. Only that account can answer as Ben.";
-
-    await userEvent.hover(screen.getByRole("button", { name: "Ana" }));
-    expect(screen.getByRole("tooltip").textContent).toBe(note);
-    await userEvent.unhover(screen.getByRole("button", { name: "Ana" }));
-    expect(screen.getByRole("tooltip").textContent).toBe(note);
+    expect(screen.getByRole("button", { name: "Ana" }).hasAttribute("title")).toBe(false);
   });
 
   it("explains a locked name beside its chip", async () => {

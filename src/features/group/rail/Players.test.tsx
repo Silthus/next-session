@@ -278,79 +278,6 @@ describe("Players", () => {
     expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Add player" }));
   });
 
-  it("keeps the chain link's note open while it holds keyboard focus or the pointer", async () => {
-    const { card } = renderPlayers(
-      monthWith({ players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }] }),
-    );
-    const link = within(card).getByRole("img", { name: "Kept by an account" });
-
-    for (let tabs = 0; tabs < 5 && document.activeElement !== link; tabs++) await userEvent.tab();
-    expect(document.activeElement).toBe(link);
-    await userEvent.hover(link);
-    await userEvent.unhover(link);
-    expect(screen.getByRole("tooltip")).toBeTruthy();
-
-    await userEvent.hover(link);
-    await userEvent.tab();
-    expect(screen.getByRole("tooltip")).toBeTruthy();
-
-    await userEvent.unhover(link);
-    expect(screen.queryByRole("tooltip")).toBeNull();
-
-    await userEvent.tab({ shift: true });
-    expect(screen.getByRole("tooltip")).toBeTruthy();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    expect(document.activeElement).toBe(link);
-  });
-
-  it("shows one chain link note at a time and keeps Escape inside the note", async () => {
-    const { card } = renderPlayers(
-      monthWith({
-        players: [
-          { _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 },
-          { _id: "Ben", name: "Ben", claimed: true, claimedAt: 6 },
-        ],
-      }),
-    );
-    const links = within(card).getAllByRole("img", { name: "Kept by an account" });
-    const anaLink = links[0];
-    const benLink = links[1];
-    if (!anaLink || !benLink) throw new Error("Expected two chain links");
-    await userEvent.click(within(card).getByRole("button", { name: "More for Ana" }));
-    for (let tabs = 0; tabs < 8 && document.activeElement !== anaLink; tabs++) {
-      await userEvent.tab({ shift: true });
-    }
-    expect(document.activeElement).toBe(anaLink);
-
-    await userEvent.hover(benLink);
-    expect(screen.getAllByRole("tooltip").map((note) => note.textContent)).toEqual([
-      "Kept by an account. Only that account can answer as Ben until you unlock Ben.",
-    ]);
-
-    await userEvent.unhover(benLink);
-    expect(screen.getByRole("tooltip").textContent).toBe(
-      "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
-    );
-
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("tooltip")).toBeNull();
-    expect(within(card).getByRole("button", { name: "Unlock" })).toBeTruthy();
-    expect(document.activeElement).toBe(anaLink);
-  });
-
-  it("closes a pointer-opened note on Escape while focus is elsewhere", async () => {
-    const { card } = renderPlayers(
-      monthWith({ players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }] }),
-    );
-    within(card).getByRole("button", { name: "Add player" }).focus();
-    await userEvent.hover(within(card).getByRole("img", { name: "Kept by an account" }));
-
-    await userEvent.keyboard("{Escape}");
-
-    expect(screen.queryByRole("tooltip")).toBeNull();
-  });
-
   it("asks before unlocking a Claimed Player for the Share Link", async () => {
     const { card } = renderPlayers(
       monthWith({
@@ -358,18 +285,8 @@ describe("Players", () => {
       }),
     );
     expect(
-      within(card).getByRole("img", {
-        name: "Kept by an account",
-        description:
-          "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
-      }),
-    ).toBeTruthy();
-    await userEvent.hover(within(card).getByRole("img", { name: "Kept by an account" }));
-    expect(screen.getByRole("tooltip").textContent).toBe(
-      "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
-    );
-    await userEvent.unhover(within(card).getByRole("img", { name: "Kept by an account" }));
-    expect(screen.queryByRole("tooltip")).toBeNull();
+      within(card).getByRole("img", { name: "Kept by an account" }).getAttribute("title"),
+    ).toBe("Kept by an account. Only that account can answer as Ana until you unlock Ana.");
     await userEvent.click(within(card).getByRole("button", { name: "More for Ben" }));
     expect(within(card).queryByRole("button", { name: "Unlock" })).toBeNull();
 

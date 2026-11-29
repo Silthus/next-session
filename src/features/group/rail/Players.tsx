@@ -3,7 +3,6 @@ import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary"
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { cn } from "../../../ui/cn";
-import { HoverNote, useHoverNote } from "../../../ui/HoverNote";
 import { IconCheck, IconLink, IconMore } from "../../../ui/icons";
 import { focusRing, mutedStepsUp } from "../../../ui/interactive";
 import { errorMessage } from "../../../lib/errors";
@@ -143,7 +142,6 @@ function PlayerItem({
   const more = useRef<HTMLButtonElement>(null);
   const refocusMore = useRef(false);
   const actionsId = useId();
-  const note = useHoverNote(player.claimed === true);
   const backToView = () => {
     refocusMore.current = true;
     setMode("view");
@@ -215,23 +213,15 @@ function PlayerItem({
           {player.claimed && (
             <span
               role="img"
-              tabIndex={0}
               aria-label="Kept by an account"
-              aria-describedby={note.id}
-              className={cn("shrink-0 rounded-sm text-ink-3", focusRing)}
-              {...note.trigger}
+              title={`Kept by an account. Only that account can answer as ${player.name} until you unlock ${player.name}.`}
+              className="shrink-0 text-ink-3"
             >
               <IconLink className="size-3" />
             </span>
           )}
         </span>
         <AnswerTrack answered={answered} fillable={fillable} />
-        {player.claimed && (
-          <HoverNote id={note.id} anchor={note.anchor}>
-            Kept by an account. Only that account can answer as {player.name} until you unlock{" "}
-            {player.name}.
-          </HoverNote>
-        )}
       </span>
       {showingActions ? (
         <span
