@@ -480,6 +480,8 @@ async function nightsElsewhere(
   );
 }
 
+// One Session per Group and date leaves a Group at most one row per Account and night, so the first
+// two rows of a night show whether another Group plays it: a month reads at most two rows a night.
 async function datesElsewhere(
   ctx: QueryCtx,
   userId: Id<"users">,
@@ -499,6 +501,8 @@ async function datesElsewhere(
   }
 }
 
+// A deleted Group's nights wait for its cleanup; they block nothing. One read per Group, kept in
+// `seen` across a loop, so an Account that runs many Groups costs one read per Group, not per night.
 type Liveness = Map<Id<"groups">, boolean>;
 
 async function isLive(ctx: QueryCtx, groupId: Id<"groups">, seen: Liveness) {
