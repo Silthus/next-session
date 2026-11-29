@@ -194,6 +194,10 @@ test("a Claimed Player answers only through its Account, which logs in from the 
 
   await test.step("a visitor sees Dana locked and gets Log in when picking it", async () => {
     await page.goto(link);
+    await page.getByRole("button", { name: "Dana, locked" }).hover();
+    const note = page.getByRole("tooltip");
+    await expect(note).toHaveText("Kept by an account. Only that account can answer as Dana.");
+    await expect(note).toHaveCSS("opacity", "1");
     await page.getByRole("button", { name: "Dana, locked" }).click();
     await expect(page.getByRole("dialog", { name: "Log in" })).toBeVisible();
     await expect(page.getByText("Log in to answer as Dana.")).toBeVisible();
@@ -230,6 +234,8 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
     await openAsGm(page, gm, `/g/${gm.groupId}`);
     const roster = page.getByRole("region", { name: /^Players/ });
     await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+    await roster.getByRole("img", { name: "Kept by an account" }).hover();
+    await expect(roster.getByRole("tooltip")).toHaveCSS("opacity", "1");
     await roster.getByRole("button", { name: "More for Dana" }).click();
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Keep locked" }).click();
@@ -489,6 +495,11 @@ test.describe("screenshots", () => {
       await remembering.reload();
       await expect(remembering.getByText("Log in to answer as Dana.")).toBeVisible();
       await shot(remembering, "locked-remembered");
+      if (width >= 640) {
+        await remembering.getByRole("button", { name: "Dana, locked" }).hover();
+        await expect(remembering.getByRole("tooltip")).toHaveCSS("opacity", "1");
+        await shot(remembering, "locked-hover-note");
+      }
       await remembering.getByRole("searchbox", { name: "Find your name" }).fill("Dev");
       await expect(remembering.getByText("No names match. Add yours below.")).toBeVisible();
       await shot(remembering, "locked-search-no-match");
@@ -515,6 +526,11 @@ test.describe("screenshots", () => {
       const roster = gmPage.getByRole("region", { name: /^Players/ });
       await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
       await shot(gmPage, "locked-gm-roster");
+      if (width >= 640) {
+        await roster.getByRole("img", { name: "Kept by an account" }).hover();
+        await expect(roster.getByRole("tooltip")).toHaveCSS("opacity", "1");
+        await shot(gmPage, "locked-gm-hover-note");
+      }
       await roster.getByRole("button", { name: "More for Dana" }).click();
       await expect(roster.getByRole("button", { name: "Unlock" })).toBeVisible();
       await shot(gmPage, "locked-gm-actions");

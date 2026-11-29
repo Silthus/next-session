@@ -177,7 +177,7 @@ export function IconClock({ className }: { className?: string }) {
   );
 }
 
-export function IconLock({ className }: { className?: string }) {
+export function IconLink({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 20 20"
@@ -189,8 +189,8 @@ export function IconLock({ className }: { className?: string }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <rect x="4" y="9" width="12" height="8" rx="2" />
-      <path d="M7 9V6.5a3 3 0 0 1 6 0V9" />
+      <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1" />
+      <path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1" />
     </svg>
   );
 }

@@ -80,6 +80,18 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
+  it("says on hover what a locked name means", async () => {
+    renderJoin({ players: [ana, { ...ben, locked: true }] });
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Ben, locked",
+        description: "Kept by an account. Only that account can answer as Ben.",
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("tooltip", { hidden: true })).toHaveLength(1);
+  });
+
   it("explains a locked name beside its chip", async () => {
     renderJoin({
       players: [ana, { ...ben, locked: true }],
