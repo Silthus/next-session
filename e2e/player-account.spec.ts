@@ -266,6 +266,9 @@ test("a phone without the Popover API still opens and closes the note on tap", a
 }) => {
   const { gm, link } = await seedGroup("Old Phones");
   await accountClaimingWithAnAnswer(gm, "Dana");
+  for (const index of Array.from({ length: 12 }, (_, i) => i + 1)) {
+    await seedPlayer(gm, `Guest ${String(index)}`);
+  }
   const phone = await freshPage(browser, { viewport: { width: 320, height: 640 }, hasTouch: true });
   await phone.addInitScript(() => {
     Reflect.deleteProperty(HTMLElement.prototype, "popover");
@@ -277,7 +280,10 @@ test("a phone without the Popover API still opens and closes the note on tap", a
   await phone.getByRole("button", { name: "Why Dana is locked" }).tap();
   await expect(note).toBeVisible();
   expect(
-    await note.evaluate((element) => element.getBoundingClientRect().right <= window.innerWidth),
+    await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }),
   ).toBe(true);
   await expect(phone.getByRole("button", { name: "Dana, locked" })).toBeVisible();
   await phone.getByRole("heading", { name: "Who are you?" }).tap();

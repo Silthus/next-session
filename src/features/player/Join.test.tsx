@@ -106,6 +106,23 @@ describe("Join", () => {
     expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
   });
 
+  it("closes one locked name's note when the next chain link takes focus", async () => {
+    renderJoin({
+      players: [
+        { ...ana, locked: true },
+        { ...ben, locked: true },
+      ],
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Why Ana is locked" }));
+    const anasNote = screen.getByText("Kept by an account. Only that account can answer as Ana.");
+    expect(isShown(anasNote)).toBe(true);
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Why Ben is locked" }));
+    expect(isShown(anasNote)).toBe(false);
+  });
+
   it("explains a locked name beside its chip", async () => {
     renderJoin({
       players: [ana, { ...ben, locked: true }],
