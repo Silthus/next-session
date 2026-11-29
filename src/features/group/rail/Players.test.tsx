@@ -296,6 +296,12 @@ describe("Players", () => {
 
     await userEvent.unhover(link);
     expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await userEvent.tab({ shift: true });
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(link);
   });
 
   it("asks before unlocking a Claimed Player for the Share Link", async () => {
