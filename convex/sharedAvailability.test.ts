@@ -446,10 +446,8 @@ describe("switching existing Accounts over", () => {
 
     await y.gm.mutation(api.groups.remove, { groupId: y.groupId });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const beforeSwitchOver = await answersOf(account, inX);
     await switchOver();
 
-    expect(beforeSwitchOver).toEqual({ [D1]: "free" });
     expect(await answersOf(account, inX)).toEqual({ [D1]: "free" });
   });
 

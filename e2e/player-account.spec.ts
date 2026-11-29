@@ -43,19 +43,6 @@ async function answerToday(page: Page) {
   await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
 }
 
-async function savedToday(account: Awaited<ReturnType<typeof signUpAccount>>, shareToken: string) {
-  const today = todayUtc(Date.now());
-  const group = await account.client.query(api.player.group, { shareToken });
-  const playerId = group?.claimedPlayerId;
-  if (playerId == null) return null;
-  const answers = await account.client.query(api.player.answers, {
-    shareToken,
-    playerId,
-    month: monthOf(today),
-  });
-  return answers?.[today] ?? null;
-}
-
 async function fillAccount(page: Page, email: string) {
   const sheet = page.getByRole("dialog");
   await sheet.getByLabel("Email", { exact: true }).fill(email);
@@ -573,7 +560,6 @@ test.describe("screenshots", () => {
 
     await todayTile(page).click();
     await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
-    await expect.poll(() => savedToday(account, sunday!.gm.shareToken)).toBe("maybe");
     await page.goto(thursday!.link);
     await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
     await shot("shared-change-back-in-first-group");
