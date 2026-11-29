@@ -80,7 +80,7 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
-  it("says on hover what a locked name means", async () => {
+  it("describes a locked name and gives it the same tooltip", async () => {
     renderJoin({ players: [ana, { ...ben, locked: true }] });
 
     const chip = await screen.findByRole("button", {
