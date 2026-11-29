@@ -157,12 +157,6 @@ body {
   @apply bg-paper text-ink font-sans antialiased;
 }
 
-@supports not selector(:popover-open) {
-  .link-note {
-    display: none;
-  }
-}
-
 @supports (position-area: block-end) {
   .link-note {
     inset: auto;

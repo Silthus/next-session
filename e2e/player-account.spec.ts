@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { api } from "../convex/_generated/api";
+import { NAME_MAX_LENGTH } from "../shared/names";
 import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
 import {
   reserveAccountSignUp,
@@ -237,6 +238,27 @@ test("a Claimed Player answers only through its Account, which logs in from the 
     await expect(danasPhone.getByText("Answering as")).toContainText("Dana");
     await expect(todayTile(danasPhone)).toHaveAccessibleName(/: Free$/);
   });
+});
+
+test("a locked name of the longest length keeps its note on a phone screen", async ({
+  browser,
+}) => {
+  const { gm, link } = await seedGroup("Long Names");
+  const longName = "W".repeat(NAME_MAX_LENGTH);
+  await accountClaimingWithAnAnswer(gm, longName);
+  const phone = await freshPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  await phone.goto(link);
+  await phone.getByRole("button", { name: `Why ${longName} is locked` }).tap();
+  const note = phone.getByText(`Kept by an account. Only that account can answer as ${longName}.`);
+  await expect(note).toBeVisible();
+  const fits = await note.evaluate(
+    (element) =>
+      element.scrollWidth <= element.clientWidth &&
+      element.getBoundingClientRect().left >= 0 &&
+      element.getBoundingClientRect().right <= window.innerWidth,
+  );
+  expect(fits).toBe(true);
 });
 
 test("the GM unlocks a mistaken claim, and the Share Link answers as that name again", async ({

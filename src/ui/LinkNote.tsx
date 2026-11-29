@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { cn } from "./cn";
 import { IconLink } from "./icons";
 import { focusRing } from "./interactive";
@@ -16,11 +16,15 @@ export function LinkNote({
 }) {
   const noteId = `link-note${useId().replace(/[^\w-]/g, "")}`;
   const anchor = `--${noteId}`;
+  const native = "popover" in HTMLElement.prototype;
+  const [shownInline, setShownInline] = useState(false);
   return (
     <>
       <button
         type="button"
-        popoverTarget={noteId}
+        popoverTarget={native ? noteId : undefined}
+        aria-expanded={native ? undefined : shownInline}
+        onClick={native ? undefined : () => setShownInline((shown) => !shown)}
         aria-label={label}
         aria-describedby={noteId}
         title={note}
@@ -36,6 +40,7 @@ export function LinkNote({
       <span
         id={noteId}
         popover="auto"
+        hidden={!native && !shownInline}
         style={{ positionAnchor: anchor }}
         className="link-note w-max max-w-60 rounded-md border-0 bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium wrap-anywhere text-paper shadow-card"
       >

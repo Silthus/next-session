@@ -80,7 +80,7 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
-  it("opens what a locked name means from its chain link", async () => {
+  it("toggles what a locked name means from its chain link without the Popover API", async () => {
     const { onPick } = renderJoin({ players: [ana, { ...ben, locked: true }] });
 
     const link = await screen.findByRole("button", {
@@ -89,6 +89,13 @@ describe("Join", () => {
     });
     await userEvent.click(link);
     expect(onPick).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Kept by an account. Only that account can answer as Ben.").hidden,
+    ).toBe(false);
+    await userEvent.click(link);
+    expect(
+      screen.getByText("Kept by an account. Only that account can answer as Ben.").hidden,
+    ).toBe(true);
     expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
   });
 
