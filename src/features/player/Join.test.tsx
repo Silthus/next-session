@@ -80,6 +80,19 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
+  it("describes a locked name and gives it the same tooltip", async () => {
+    renderJoin({ players: [ana, { ...ben, locked: true }] });
+
+    const chip = await screen.findByRole("button", {
+      name: "Ben, locked",
+      description: "Kept by an account. Only that account can answer as Ben.",
+    });
+    expect(chip.getAttribute("title")).toBe(
+      "Kept by an account. Only that account can answer as Ben.",
+    );
+    expect(screen.getByRole("button", { name: "Ana" }).hasAttribute("title")).toBe(false);
+  });
+
   it("explains a locked name beside its chip", async () => {
     renderJoin({
       players: [ana, { ...ben, locked: true }],
@@ -89,7 +102,8 @@ describe("Join", () => {
     expect(
       await screen.findByRole("button", {
         name: "Ben, locked",
-        description: "Log in to answer as Ben.",
+        description:
+          "Log in to answer as Ben. Kept by an account. Only that account can answer as Ben.",
       }),
     ).toBeTruthy();
   });

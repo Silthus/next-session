@@ -194,6 +194,10 @@ test("a Claimed Player answers only through its Account, which logs in from the 
 
   await test.step("a visitor sees Dana locked and gets Log in when picking it", async () => {
     await page.goto(link);
+    await expect(page.getByRole("button", { name: "Dana, locked" })).toHaveAttribute(
+      "title",
+      "Kept by an account. Only that account can answer as Dana.",
+    );
     await page.getByRole("button", { name: "Dana, locked" }).click();
     await expect(page.getByRole("dialog", { name: "Log in" })).toBeVisible();
     await expect(page.getByText("Log in to answer as Dana.")).toBeVisible();
@@ -229,7 +233,10 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
   await test.step("the GM keeps Dana locked, and the lock survives a reload", async () => {
     await openAsGm(page, gm, `/g/${gm.groupId}`);
     const roster = page.getByRole("region", { name: /^Players/ });
-    await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+    await expect(roster.getByRole("img", { name: "Kept by an account" })).toHaveAttribute(
+      "title",
+      "Kept by an account. Only that account can answer as Dana until you unlock Dana.",
+    );
     await roster.getByRole("button", { name: "More for Dana" }).click();
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Keep locked" }).click();

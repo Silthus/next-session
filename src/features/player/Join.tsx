@@ -9,7 +9,7 @@ import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Eyebrow } from "../../ui/Eyebrow";
-import { IconLock } from "../../ui/icons";
+import { IconLink } from "../../ui/icons";
 import { focusRing, pressable } from "../../ui/interactive";
 import { PageShell } from "../../ui/PageShell";
 import { useFocusOnMount } from "../../ui/useFocusOnMount";
@@ -210,12 +210,17 @@ function PlayerChip({
   describedBy: string | undefined;
   onPick: (player: RosterPlayer) => void;
 }) {
+  const noteId = useId();
+  const note = player.locked
+    ? `Kept by an account. Only that account can answer as ${player.name}.`
+    : undefined;
   return (
     <button
       type="button"
       onClick={() => onPick(player)}
       disabled={disabled}
-      aria-describedby={describedBy}
+      title={note}
+      aria-describedby={[describedBy, note && noteId].filter(Boolean).join(" ") || undefined}
       aria-label={player.locked ? `${player.name}, locked` : undefined}
       className={cn(
         "flex min-h-11 max-w-full items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-1.5 text-sm font-semibold hover:border-accent hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-60",
@@ -227,7 +232,12 @@ function PlayerChip({
     >
       <Avatar name={player.name} size="sm" />
       <span className="min-w-0 wrap-anywhere">{player.name}</span>
-      {player.locked && <IconLock className="shrink-0 text-ink-3" />}
+      {player.locked && <IconLink className="shrink-0 text-ink-3" />}
+      {note && (
+        <span id={noteId} hidden>
+          {note}
+        </span>
+      )}
     </button>
   );
 }
