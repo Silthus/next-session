@@ -291,6 +291,12 @@ describe("Players", () => {
           "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
       }),
     ).toBeTruthy();
+    await userEvent.hover(within(card).getByRole("img", { name: "Kept by an account" }));
+    expect(screen.getByRole("tooltip").textContent).toBe(
+      "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
+    );
+    await userEvent.unhover(within(card).getByRole("img", { name: "Kept by an account" }));
+    expect(screen.queryByRole("tooltip")).toBeNull();
     await userEvent.click(within(card).getByRole("button", { name: "More for Ben" }));
     expect(within(card).queryByRole("button", { name: "Unlock" })).toBeNull();
 

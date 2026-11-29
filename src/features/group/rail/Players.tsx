@@ -3,7 +3,7 @@ import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary"
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { cn } from "../../../ui/cn";
-import { HoverNote } from "../../../ui/HoverNote";
+import { HoverNote, useHoverNote } from "../../../ui/HoverNote";
 import { IconCheck, IconLink, IconMore } from "../../../ui/icons";
 import { focusRing, mutedStepsUp } from "../../../ui/interactive";
 import { errorMessage } from "../../../lib/errors";
@@ -143,7 +143,7 @@ function PlayerItem({
   const more = useRef<HTMLButtonElement>(null);
   const refocusMore = useRef(false);
   const actionsId = useId();
-  const noteId = useId();
+  const note = useHoverNote();
   const backToView = () => {
     refocusMore.current = true;
     setMode("view");
@@ -209,15 +209,17 @@ function PlayerItem({
       )}
     >
       <Avatar name={player.name} image={player.image} size="sm" />
-      <span className="group/note relative min-w-0 flex-1">
+      <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
           <span className="truncate">{player.name}</span>
           {player.claimed && (
             <span
               role="img"
+              tabIndex={0}
               aria-label="Kept by an account"
-              aria-describedby={noteId}
-              className="shrink-0 text-ink-3"
+              aria-describedby={note.id}
+              className={cn("shrink-0 rounded-sm text-ink-3", focusRing)}
+              {...note.trigger}
             >
               <IconLink className="size-3" />
             </span>
@@ -225,7 +227,7 @@ function PlayerItem({
         </span>
         <AnswerTrack answered={answered} fillable={fillable} />
         {player.claimed && (
-          <HoverNote id={noteId} fill>
+          <HoverNote id={note.id} place={note.place}>
             Kept by an account. Only that account can answer as {player.name} until you unlock{" "}
             {player.name}.
           </HoverNote>

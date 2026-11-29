@@ -89,7 +89,13 @@ describe("Join", () => {
         description: "Kept by an account. Only that account can answer as Ben.",
       }),
     ).toBeTruthy();
-    expect(screen.getAllByRole("tooltip", { hidden: true })).toHaveLength(1);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await userEvent.hover(screen.getByRole("button", { name: "Ben, locked" }));
+
+    expect(screen.getByRole("tooltip").textContent).toBe(
+      "Kept by an account. Only that account can answer as Ben.",
+    );
   });
 
   it("explains a locked name beside its chip", async () => {
@@ -101,7 +107,8 @@ describe("Join", () => {
     expect(
       await screen.findByRole("button", {
         name: "Ben, locked",
-        description: "Log in to answer as Ben.",
+        description:
+          "Log in to answer as Ben. Kept by an account. Only that account can answer as Ben.",
       }),
     ).toBeTruthy();
   });
