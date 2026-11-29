@@ -87,15 +87,22 @@ describe("Join", () => {
       name: "Why Ben is locked",
       description: "Kept by an account. Only that account can answer as Ben.",
     });
+    const note = screen.getByText("Kept by an account. Only that account can answer as Ben.");
+    expect(isShown(note)).toBe(false);
+
     await userEvent.click(link);
     expect(onPick).not.toHaveBeenCalled();
-    expect(
-      screen.getByText("Kept by an account. Only that account can answer as Ben.").hidden,
-    ).toBe(false);
+    expect(isShown(note)).toBe(true);
     await userEvent.click(link);
-    expect(
-      screen.getByText("Kept by an account. Only that account can answer as Ben.").hidden,
-    ).toBe(true);
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.keyboard("{Escape}");
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.click(screen.getByRole("heading", { name: "Who are you?" }));
+    expect(isShown(note)).toBe(false);
     expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
   });
 
@@ -411,3 +418,7 @@ describe("Join", () => {
     });
   });
 });
+
+function isShown(element: HTMLElement) {
+  return element.closest("[hidden]") === null && getComputedStyle(element).display !== "none";
+}

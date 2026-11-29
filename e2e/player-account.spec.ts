@@ -261,6 +261,29 @@ test("a locked name of the longest length keeps its note on a phone screen", asy
   expect(fits).toBe(true);
 });
 
+test("a phone without the Popover API still opens and closes the note on tap", async ({
+  browser,
+}) => {
+  const { gm, link } = await seedGroup("Old Phones");
+  await accountClaimingWithAnAnswer(gm, "Dana");
+  const phone = await freshPage(browser, { viewport: { width: 320, height: 640 }, hasTouch: true });
+  await phone.addInitScript(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "popover");
+  });
+
+  await phone.goto(link);
+  const note = phone.getByText("Kept by an account. Only that account can answer as Dana.");
+  await expect(note).toBeHidden();
+  await phone.getByRole("button", { name: "Why Dana is locked" }).tap();
+  await expect(note).toBeVisible();
+  expect(
+    await note.evaluate((element) => element.getBoundingClientRect().right <= window.innerWidth),
+  ).toBe(true);
+  await expect(phone.getByRole("button", { name: "Dana, locked" })).toBeVisible();
+  await phone.getByRole("heading", { name: "Who are you?" }).tap();
+  await expect(note).toBeHidden();
+});
+
 test("the GM unlocks a mistaken claim, and the Share Link answers as that name again", async ({
   page,
   browser,
