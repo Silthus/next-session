@@ -189,8 +189,9 @@ export function IconLink({ className }: { className?: string }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1" />
-      <path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1" />
+      <path d="M7.5 14H6a4 4 0 0 1 0-8h1.5" />
+      <path d="M12.5 6H14a4 4 0 0 1 0 8h-1.5" />
+      <path d="M7 10h6" />
     </svg>
   );
 }

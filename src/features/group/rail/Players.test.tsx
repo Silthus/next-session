@@ -284,13 +284,12 @@ describe("Players", () => {
         players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }, ...rosterOf("Ben")],
       }),
     );
-    expect(
-      within(card).getByRole("img", {
-        name: "Kept by an account",
-        description:
-          "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
-      }),
-    ).toBeTruthy();
+    const link = within(card).getByRole("button", {
+      name: "Why Ana is locked",
+      description: "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
+    });
+    const noteId = link.getAttribute("popovertarget");
+    expect(noteId && document.getElementById(noteId)?.hasAttribute("popover")).toBe(true);
     await userEvent.click(within(card).getByRole("button", { name: "More for Ben" }));
     expect(within(card).queryByRole("button", { name: "Unlock" })).toBeNull();
 
@@ -303,7 +302,7 @@ describe("Players", () => {
     ).toBeTruthy();
     await userEvent.click(within(card).getByRole("button", { name: "Keep locked" }));
     expect(within(card).queryByRole("button", { name: "Unlock Ana" })).toBeNull();
-    expect(within(card).getByRole("img", { name: "Kept by an account" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "Why Ana is locked" })).toBeTruthy();
 
     await userEvent.click(within(card).getByRole("button", { name: "More for Ana" }));
     await userEvent.click(within(card).getByRole("button", { name: "Unlock" }));

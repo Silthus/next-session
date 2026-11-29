@@ -3,8 +3,9 @@ import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary"
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
 import { cn } from "../../../ui/cn";
-import { IconCheck, IconLink, IconMore } from "../../../ui/icons";
+import { IconCheck, IconMore } from "../../../ui/icons";
 import { focusRing, mutedStepsUp } from "../../../ui/interactive";
+import { LinkNote } from "../../../ui/LinkNote";
 import { errorMessage } from "../../../lib/errors";
 import { NameForm } from "./NameForm";
 import { EmptyLine, RailCard } from "./RailCard";
@@ -211,14 +212,12 @@ function PlayerItem({
         <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
           <span className="truncate">{player.name}</span>
           {player.claimed && (
-            <span
-              role="img"
-              aria-label="Kept by an account"
-              title={`Kept by an account. Only that account can answer as ${player.name} until you unlock ${player.name}.`}
-              className="shrink-0 text-ink-3"
-            >
-              <IconLink className="size-3" />
-            </span>
+            <LinkNote
+              label={`Why ${player.name} is locked`}
+              note={`Kept by an account. Only that account can answer as ${player.name} until you unlock ${player.name}.`}
+              className="-my-1 size-6"
+              iconClassName="size-3.5"
+            />
           )}
         </span>
         <AnswerTrack answered={answered} fillable={fillable} />

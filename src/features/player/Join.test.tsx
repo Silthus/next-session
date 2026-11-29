@@ -80,17 +80,17 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
-  it("describes a locked name and gives it the same tooltip", async () => {
-    renderJoin({ players: [ana, { ...ben, locked: true }] });
+  it("opens what a locked name means from its chain link", async () => {
+    const { onPick } = renderJoin({ players: [ana, { ...ben, locked: true }] });
 
-    const chip = await screen.findByRole("button", {
-      name: "Ben, locked",
+    const link = await screen.findByRole("button", {
+      name: "Why Ben is locked",
       description: "Kept by an account. Only that account can answer as Ben.",
     });
-    expect(chip.getAttribute("title")).toBe(
-      "Kept by an account. Only that account can answer as Ben.",
-    );
-    expect(screen.getByRole("button", { name: "Ana" }).hasAttribute("title")).toBe(false);
+    expect(noteOpenedBy(link)).toBe("Kept by an account. Only that account can answer as Ben.");
+    await userEvent.click(link);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
   });
 
   it("explains a locked name beside its chip", async () => {
@@ -102,8 +102,7 @@ describe("Join", () => {
     expect(
       await screen.findByRole("button", {
         name: "Ben, locked",
-        description:
-          "Log in to answer as Ben. Kept by an account. Only that account can answer as Ben.",
+        description: "Log in to answer as Ben.",
       }),
     ).toBeTruthy();
   });
@@ -406,3 +405,9 @@ describe("Join", () => {
     });
   });
 });
+
+function noteOpenedBy(button: HTMLElement) {
+  const noteId = button.getAttribute("popovertarget");
+  const note = noteId === null ? null : document.getElementById(noteId);
+  return note?.hasAttribute("popover") ? note.textContent : null;
+}
