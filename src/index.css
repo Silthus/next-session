@@ -157,6 +157,19 @@ body {
   @apply bg-paper text-ink font-sans antialiased;
 }
 
+@supports (position-area: block-end) {
+  .link-note {
+    inset: auto;
+    margin: 0.375rem 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    position-visibility: anchors-visible;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

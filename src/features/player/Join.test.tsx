@@ -80,17 +80,52 @@ describe("Join", () => {
     expect(onPick).toHaveBeenCalledWith(lockedBen);
   });
 
-  it("describes a locked name and gives it the same tooltip", async () => {
-    renderJoin({ players: [ana, { ...ben, locked: true }] });
+  it("toggles what a locked name means from its chain link without the Popover API", async () => {
+    const { onPick } = renderJoin({ players: [ana, { ...ben, locked: true }] });
 
-    const chip = await screen.findByRole("button", {
-      name: "Ben, locked",
+    const link = await screen.findByRole("button", {
+      name: "Why Ben is locked",
       description: "Kept by an account. Only that account can answer as Ben.",
     });
-    expect(chip.getAttribute("title")).toBe(
-      "Kept by an account. Only that account can answer as Ben.",
-    );
-    expect(screen.getByRole("button", { name: "Ana" }).hasAttribute("title")).toBe(false);
+    const note = screen.getByText("Kept by an account. Only that account can answer as Ben.");
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(isShown(note)).toBe(true);
+    await userEvent.click(link);
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.keyboard("{Escape}");
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.click(screen.getByRole("heading", { name: "Who are you?" }));
+    expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.click(note);
+    expect(isShown(note)).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
+  });
+
+  it("closes one locked name's note when the next chain link takes focus", async () => {
+    renderJoin({
+      players: [
+        { ...ana, locked: true },
+        { ...ben, locked: true },
+      ],
+    });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Why Ana is locked" }));
+    const anasNote = screen.getByText("Kept by an account. Only that account can answer as Ana.");
+    expect(isShown(anasNote)).toBe(true);
+    await userEvent.tab();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Why Ben is locked" }));
+    expect(isShown(anasNote)).toBe(false);
   });
 
   it("explains a locked name beside its chip", async () => {
@@ -102,8 +137,7 @@ describe("Join", () => {
     expect(
       await screen.findByRole("button", {
         name: "Ben, locked",
-        description:
-          "Log in to answer as Ben. Kept by an account. Only that account can answer as Ben.",
+        description: "Log in to answer as Ben.",
       }),
     ).toBeTruthy();
   });
@@ -406,3 +440,7 @@ describe("Join", () => {
     });
   });
 });
+
+function isShown(element: HTMLElement) {
+  return element.closest("[hidden]") === null && getComputedStyle(element).display !== "none";
+}

@@ -9,8 +9,8 @@ import { Avatar } from "../../ui/Avatar";
 import { Button } from "../../ui/Button";
 import { cn } from "../../ui/cn";
 import { Eyebrow } from "../../ui/Eyebrow";
-import { IconLink } from "../../ui/icons";
 import { focusRing, pressable } from "../../ui/interactive";
+import { LinkNote } from "../../ui/LinkNote";
 import { PageShell } from "../../ui/PageShell";
 import { useFocusOnMount } from "../../ui/useFocusOnMount";
 
@@ -210,35 +210,47 @@ function PlayerChip({
   describedBy: string | undefined;
   onPick: (player: RosterPlayer) => void;
 }) {
-  const noteId = useId();
-  const note = player.locked
-    ? `Kept by an account. Only that account can answer as ${player.name}.`
-    : undefined;
-  return (
+  const look = highlighted
+    ? "animate-pop border-accent bg-accent-soft ring-2 ring-accent"
+    : "border-line bg-paper";
+  const pick = (
     <button
       type="button"
       onClick={() => onPick(player)}
       disabled={disabled}
-      title={note}
-      aria-describedby={[describedBy, note && noteId].filter(Boolean).join(" ") || undefined}
+      aria-describedby={describedBy}
       aria-label={player.locked ? `${player.name}, locked` : undefined}
       className={cn(
-        "flex min-h-11 max-w-full items-center gap-2 rounded-full border py-1.5 pr-3.5 pl-1.5 text-sm font-semibold hover:border-accent hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-60",
+        "flex max-w-full items-center gap-2 rounded-full py-1.5 pl-1.5 text-sm font-semibold disabled:pointer-events-none",
         pressable,
-        highlighted
-          ? "animate-pop border-accent bg-accent-soft ring-2 ring-accent"
-          : "border-line bg-paper",
+        player.locked
+          ? "min-w-0 self-stretch pr-1"
+          : cn(
+              "min-h-11 border pr-3.5 hover:border-accent hover:bg-accent-soft disabled:opacity-60",
+              look,
+            ),
       )}
     >
       <Avatar name={player.name} size="sm" />
       <span className="min-w-0 wrap-anywhere">{player.name}</span>
-      {player.locked && <IconLink className="shrink-0 text-ink-3" />}
-      {note && (
-        <span id={noteId} hidden>
-          {note}
-        </span>
-      )}
     </button>
+  );
+  if (!player.locked) return pick;
+  return (
+    <span
+      className={cn(
+        "flex min-h-11 max-w-full items-center rounded-full border transition-colors duration-150 has-[button:first-child:hover]:border-accent has-[button:first-child:hover]:bg-accent-soft",
+        disabled && "opacity-60",
+        look,
+      )}
+    >
+      {pick}
+      <LinkNote
+        label={`Why ${player.name} is locked`}
+        note={`Kept by an account. Only that account can answer as ${player.name}.`}
+        className="mr-1 size-9"
+      />
+    </span>
   );
 }
 

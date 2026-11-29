@@ -1,5 +1,12 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContextOptions,
+  type Page,
+} from "@playwright/test";
 import { api } from "../convex/_generated/api";
+import { NAME_MAX_LENGTH } from "../shared/names";
 import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
 import {
   reserveAccountSignUp,
@@ -72,8 +79,8 @@ async function keepByCreatingAccount(page: Page, email: string) {
   await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
 }
 
-async function freshPage(browser: Browser) {
-  const context = await browser.newContext();
+async function freshPage(browser: Browser, options: BrowserContextOptions = {}) {
+  const context = await browser.newContext(options);
   return await context.newPage();
 }
 
@@ -190,14 +197,19 @@ test("a Claimed Player answers only through its Account, which logs in from the 
   const { gm, link } = await seedGroup("Crowded Table");
   const dana = await accountClaimingWithAnAnswer(gm, "Dana");
   const stranger = await signUpAccount();
-  const danasPhone = await freshPage(browser);
+  const danasPhone = await freshPage(browser, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
 
   await test.step("a visitor sees Dana locked and gets Log in when picking it", async () => {
     await page.goto(link);
-    await expect(page.getByRole("button", { name: "Dana, locked" })).toHaveAttribute(
-      "title",
-      "Kept by an account. Only that account can answer as Dana.",
-    );
+    const note = page.getByText("Kept by an account. Only that account can answer as Dana.");
+    await page.getByRole("button", { name: "Why Dana is locked" }).click();
+    await expect(note).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(note).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "Log in" })).toBeHidden();
     await page.getByRole("button", { name: "Dana, locked" }).click();
     await expect(page.getByRole("dialog", { name: "Log in" })).toBeVisible();
     await expect(page.getByText("Log in to answer as Dana.")).toBeVisible();
@@ -216,11 +228,70 @@ test("a Claimed Player answers only through its Account, which logs in from the 
 
   await test.step("Dana's own Account logs in from the chip and answers as Dana", async () => {
     await danasPhone.goto(link);
-    await danasPhone.getByRole("button", { name: "Dana, locked" }).click();
+    const note = danasPhone.getByText("Kept by an account. Only that account can answer as Dana.");
+    await danasPhone.getByRole("button", { name: "Why Dana is locked" }).tap();
+    await expect(note).toBeVisible();
+    await danasPhone.getByRole("heading", { name: "Who are you?" }).tap();
+    await expect(note).toBeHidden();
+    await danasPhone.getByRole("button", { name: "Dana, locked" }).tap();
     await logInFromTheSheet(danasPhone, dana.email);
     await expect(danasPhone.getByText("Answering as")).toContainText("Dana");
     await expect(todayTile(danasPhone)).toHaveAccessibleName(/: Free$/);
   });
+});
+
+test("a locked name of the longest length keeps its note on a phone screen", async ({
+  browser,
+}) => {
+  const { gm, link } = await seedGroup("Long Names");
+  const longName = "W".repeat(NAME_MAX_LENGTH);
+  await accountClaimingWithAnAnswer(gm, longName);
+  const phone = await freshPage(browser, { viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  await phone.goto(link);
+  await phone.getByRole("button", { name: `Why ${longName} is locked` }).tap();
+  const note = phone.getByText(`Kept by an account. Only that account can answer as ${longName}.`);
+  await expect(note).toBeVisible();
+  const fits = await note.evaluate(
+    (element) =>
+      element.scrollWidth <= element.clientWidth &&
+      element.getBoundingClientRect().left >= 0 &&
+      element.getBoundingClientRect().right <= window.innerWidth,
+  );
+  expect(fits).toBe(true);
+});
+
+test("a phone without the Popover API still opens and closes the note on tap", async ({
+  browser,
+}) => {
+  const { gm, link } = await seedGroup("Old Phones");
+  await accountClaimingWithAnAnswer(gm, "Dana");
+  for (const index of Array.from({ length: 12 }, (_, i) => i + 1)) {
+    await seedPlayer(gm, `Guest ${String(index)}`);
+  }
+  const phone = await freshPage(browser, { viewport: { width: 320, height: 640 }, hasTouch: true });
+  await phone.addInitScript(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "popover");
+  });
+
+  await phone.goto(link);
+  const note = phone.getByText("Kept by an account. Only that account can answer as Dana.");
+  await expect(note).toBeHidden();
+  await phone.getByRole("button", { name: "Why Dana is locked" }).tap();
+  await expect(note).toBeVisible();
+  expect(
+    await note.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      return box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight;
+    }),
+  ).toBe(true);
+  await expect(phone.getByRole("button", { name: "Dana, locked" })).toBeVisible();
+  await phone.getByRole("heading", { name: "Who are you?" }).tap();
+  await expect(note).toBeHidden();
+  await phone.getByRole("button", { name: "Why Dana is locked" }).tap();
+  await note.tap();
+  await expect(note).toBeHidden();
+  await expect(phone.getByRole("dialog", { name: "Log in" })).toBeHidden();
 });
 
 test("the GM unlocks a mistaken claim, and the Share Link answers as that name again", async ({
@@ -233,15 +304,18 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
   await test.step("the GM keeps Dana locked, and the lock survives a reload", async () => {
     await openAsGm(page, gm, `/g/${gm.groupId}`);
     const roster = page.getByRole("region", { name: /^Players/ });
-    await expect(roster.getByRole("img", { name: "Kept by an account" })).toHaveAttribute(
-      "title",
-      "Kept by an account. Only that account can answer as Dana until you unlock Dana.",
-    );
+    await roster.getByRole("button", { name: "Why Dana is locked" }).click();
+    await expect(
+      page.getByText(
+        "Kept by an account. Only that account can answer as Dana until you unlock Dana.",
+      ),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
     await roster.getByRole("button", { name: "More for Dana" }).click();
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Keep locked" }).click();
     await page.reload();
-    await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+    await expect(roster.getByRole("button", { name: "Why Dana is locked" })).toBeVisible();
   });
 
   await test.step("the GM unlocks Dana", async () => {
@@ -249,7 +323,7 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
     await roster.getByRole("button", { name: "More for Dana" }).click();
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Unlock Dana" }).click();
-    await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeHidden();
+    await expect(roster.getByRole("button", { name: "Why Dana is locked" })).toBeHidden();
   });
 
   await test.step("a signed-out visitor now picks Dana and sees Dana's answer", async () => {
@@ -475,8 +549,8 @@ test.describe("screenshots", () => {
           fullPage: true,
           animations: "disabled",
         });
-      const fresh = async () => {
-        const context = await browser.newContext({ viewport });
+      const fresh = async ({ touch = false } = {}) => {
+        const context = await browser.newContext({ viewport, hasTouch: touch });
         const page = await context.newPage();
         await page.addInitScript((groupId) => {
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
@@ -500,6 +574,16 @@ test.describe("screenshots", () => {
       await expect(remembering.getByText("No names match. Add yours below.")).toBeVisible();
       await shot(remembering, "locked-search-no-match");
 
+      const tapping = await fresh({ touch: width < 640 });
+      await tapping.goto(link);
+      await tapping.getByRole("searchbox", { name: "Find your name" }).fill("Dana");
+      const chainLink = tapping.getByRole("button", { name: "Why Dana is locked" });
+      await (width < 640 ? chainLink.tap() : chainLink.click());
+      await expect(
+        tapping.getByText("Kept by an account. Only that account can answer as Dana."),
+      ).toBeVisible();
+      await shot(tapping, "locked-link-note");
+
       const anonymousGm = await fresh();
       const own = await seedGroup("Dana's Table");
       await openAsGm(anonymousGm, own.gm, link);
@@ -520,8 +604,12 @@ test.describe("screenshots", () => {
       await openAsGm(gmPage, gm, `/g/${gm.groupId}`);
       if (width < 640) await gmPage.getByRole("tab", { name: "Players" }).click();
       const roster = gmPage.getByRole("region", { name: /^Players/ });
-      await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
+      await expect(roster.getByRole("button", { name: "Why Dana is locked" })).toBeVisible();
       await shot(gmPage, "locked-gm-roster");
+      await roster.getByRole("button", { name: "Why Dana is locked" }).click();
+      await expect(gmPage.getByText(/until you unlock Dana\.$/)).toBeVisible();
+      await shot(gmPage, "locked-gm-link-note");
+      await gmPage.keyboard.press("Escape");
       await roster.getByRole("button", { name: "More for Dana" }).click();
       await expect(roster.getByRole("button", { name: "Unlock" })).toBeVisible();
       await shot(gmPage, "locked-gm-actions");
