@@ -237,7 +237,7 @@ function PlayerChip({
         {player.locked && <IconLink className="shrink-0 text-ink-3" />}
       </button>
       {player.locked && (
-        <HoverNote id={note.id} place={note.place}>
+        <HoverNote id={note.id} anchor={note.anchor}>
           Kept by an account. Only that account can answer as {player.name}.
         </HoverNote>
       )}

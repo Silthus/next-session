@@ -278,6 +278,25 @@ describe("Players", () => {
     expect(document.activeElement).toBe(within(card).getByRole("button", { name: "Add player" }));
   });
 
+  it("keeps the chain link's note open while it holds keyboard focus or the pointer", async () => {
+    const { card } = renderPlayers(
+      monthWith({ players: [{ _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 }] }),
+    );
+    const link = within(card).getByRole("img", { name: "Kept by an account" });
+
+    while (document.activeElement !== link) await userEvent.tab();
+    await userEvent.hover(link);
+    await userEvent.unhover(link);
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+
+    await userEvent.hover(link);
+    await userEvent.tab();
+    expect(screen.getByRole("tooltip")).toBeTruthy();
+
+    await userEvent.unhover(link);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("asks before unlocking a Claimed Player for the Share Link", async () => {
     const { card } = renderPlayers(
       monthWith({

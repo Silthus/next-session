@@ -1,6 +1,7 @@
 import {
-  useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
   useState,
   type FocusEvent,
   type PointerEvent,
@@ -10,67 +11,69 @@ import { createPortal } from "react-dom";
 
 const GAP = 6;
 const EDGE = 8;
-const WIDTH = 240;
-const ROOM_BELOW = 96;
-
-type Place = { left: number; top?: number; bottom?: number };
-
-function placeBeside(target: Element): Place {
-  const box = target.getBoundingClientRect();
-  const left = Math.max(EDGE, Math.min(box.left, window.innerWidth - EDGE - WIDTH));
-  return box.bottom + ROOM_BELOW > window.innerHeight
-    ? { left, bottom: window.innerHeight - box.top + GAP }
-    : { left, top: box.bottom + GAP };
-}
 
 export function useHoverNote() {
   const id = useId();
-  const [place, setPlace] = useState<Place | null>(null);
+  const [trigger, setTrigger] = useState<HTMLElement | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
 
-  useEffect(() => {
-    if (!place) return;
-    const hide = () => setPlace(null);
-    window.addEventListener("scroll", hide, { capture: true, passive: true });
-    window.addEventListener("resize", hide);
-    return () => {
-      window.removeEventListener("scroll", hide, { capture: true });
-      window.removeEventListener("resize", hide);
-    };
-  }, [place]);
-
-  const trigger = {
+  const triggerProps = {
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
-      if (event.pointerType === "mouse") setPlace(placeBeside(event.currentTarget));
+      if (event.pointerType !== "mouse") return;
+      setTrigger(event.currentTarget);
+      setHovered(true);
     },
-    onPointerLeave: () => setPlace(null),
+    onPointerLeave: () => setHovered(false),
     onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (event.currentTarget.matches(":focus-visible")) setPlace(placeBeside(event.currentTarget));
+      if (!event.currentTarget.matches(":focus-visible")) return;
+      setTrigger(event.currentTarget);
+      setFocused(true);
     },
-    onBlur: () => setPlace(null),
+    onBlur: () => setFocused(false),
   };
-  return { id, place, trigger };
+  return { id, anchor: hovered || focused ? trigger : null, trigger: triggerProps };
 }
 
 export function HoverNote({
   id,
-  place,
+  anchor,
   children,
 }: {
   id: string;
-  place: Place | null;
+  anchor: HTMLElement | null;
   children: ReactNode;
 }) {
+  const note = useRef<HTMLSpanElement>(null);
+
+  useLayoutEffect(() => {
+    const shown = note.current;
+    if (!anchor || !shown) return;
+    const place = () => {
+      const box = anchor.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = shown;
+      const roomBelow = window.innerHeight - EDGE - box.bottom - GAP;
+      const roomAbove = box.top - GAP - EDGE;
+      const below = height <= roomBelow || roomBelow >= roomAbove;
+      shown.style.left = `${String(Math.max(EDGE, Math.min(box.left, window.innerWidth - EDGE - width)))}px`;
+      shown.style.top = `${String(below ? box.bottom + GAP : box.top - GAP - height)}px`;
+    };
+    place();
+    window.addEventListener("scroll", place, { capture: true, passive: true });
+    window.addEventListener("resize", place);
+    return () => {
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("resize", place);
+    };
+  }, [anchor]);
+
   return createPortal(
     <span
+      ref={note}
       id={id}
       role="tooltip"
-      hidden={!place}
-      style={
-        place
-          ? { ...place, maxWidth: `min(${String(WIDTH)}px, 100vw - ${String(2 * EDGE)}px)` }
-          : undefined
-      }
-      className="pointer-events-none fixed z-50 w-max rounded-md bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium wrap-anywhere text-paper shadow-card"
+      hidden={!anchor}
+      className="pointer-events-none fixed z-50 w-max max-w-[min(15rem,calc(100vw-1rem))] rounded-md bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium wrap-anywhere text-paper shadow-card"
     >
       {children}
     </span>,

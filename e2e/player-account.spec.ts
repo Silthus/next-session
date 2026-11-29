@@ -234,7 +234,9 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
     await openAsGm(page, gm, `/g/${gm.groupId}`);
     const roster = page.getByRole("region", { name: /^Players/ });
     await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeVisible();
-    await roster.getByRole("img", { name: "Kept by an account" }).focus();
+    await roster.getByRole("button", { name: "Add player" }).focus();
+    await page.keyboard.press("Tab");
+    await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeFocused();
     const note = page.getByRole("tooltip").filter({ hasText: "Kept by an account" });
     await expect(note).toHaveText(
       "Kept by an account. Only that account can answer as Dana until you unlock Dana.",

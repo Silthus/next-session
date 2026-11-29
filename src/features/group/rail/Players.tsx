@@ -227,7 +227,7 @@ function PlayerItem({
         </span>
         <AnswerTrack answered={answered} fillable={fillable} />
         {player.claimed && (
-          <HoverNote id={note.id} place={note.place}>
+          <HoverNote id={note.id} anchor={note.anchor}>
             Kept by an account. Only that account can answer as {player.name} until you unlock{" "}
             {player.name}.
           </HoverNote>
