@@ -20,11 +20,13 @@ export function LinkNote({
   const native = "popover" in HTMLElement.prototype;
   const [shownWithoutPopover, setShownWithoutPopover] = useState(false);
   const link = useRef<HTMLButtonElement>(null);
+  const noteBox = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!shownWithoutPopover) return;
     const hide = () => setShownWithoutPopover(false);
     const hideOutside = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !link.current?.contains(event.target)) hide();
+      const target = event.target instanceof Node ? event.target : null;
+      if (!link.current?.contains(target) && !noteBox.current?.contains(target)) hide();
     };
     const hideOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();
@@ -44,9 +46,11 @@ export function LinkNote({
 
   const noteElement = (
     <span
+      ref={noteBox}
       id={noteId}
       popover={native ? "auto" : undefined}
       hidden={!native && !shownWithoutPopover}
+      onClick={native ? undefined : () => setShownWithoutPopover(false)}
       style={{ positionAnchor: anchor }}
       className={cn(
         "rounded-md border-0 bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium wrap-anywhere text-paper shadow-card",

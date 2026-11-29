@@ -288,6 +288,10 @@ test("a phone without the Popover API still opens and closes the note on tap", a
   await expect(phone.getByRole("button", { name: "Dana, locked" })).toBeVisible();
   await phone.getByRole("heading", { name: "Who are you?" }).tap();
   await expect(note).toBeHidden();
+  await phone.getByRole("button", { name: "Why Dana is locked" }).tap();
+  await note.tap();
+  await expect(note).toBeHidden();
+  await expect(phone.getByRole("dialog", { name: "Log in" })).toBeHidden();
 });
 
 test("the GM unlocks a mistaken claim, and the Share Link answers as that name again", async ({

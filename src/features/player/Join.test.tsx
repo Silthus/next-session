@@ -103,6 +103,11 @@ describe("Join", () => {
     await userEvent.click(link);
     await userEvent.click(screen.getByRole("heading", { name: "Who are you?" }));
     expect(isShown(note)).toBe(false);
+
+    await userEvent.click(link);
+    await userEvent.click(note);
+    expect(isShown(note)).toBe(false);
+    expect(onPick).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
   });
 
