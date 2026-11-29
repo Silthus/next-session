@@ -92,6 +92,7 @@ jobs:
           POSTHOG_CLI_VERSION: 0.16.2
           POSTHOG_CLI_SHA256: e3c849583b62bd81dba5be1bf4d832221fffe916badffcc416baea294009c1c7
       - name: Deploy Convex and build the SPA against it
+        id: convex
         if: steps.head.outputs.current == 'true'
         run: |
           : "${LEGAL_CONTROLLER_ADDRESS:?is not set as a repo variable}" "${LEGAL_CONTACT_EMAIL:?is not set as a repo variable}"
@@ -142,3 +143,8 @@ jobs:
           expect_response /ingest/ "204 "
           expect_empty_not_found /cal/s/AAAAAAAAAA.ics
           expect_empty_not_found /cal/a/AAAAAAAAAAAAAAAAAAAAAA.ics
+      - name: Move Claimed Players' Answers onto their Accounts
+        if: ${{ !cancelled() && steps.convex.outcome == 'success' }}
+        run: bunx convex run backfill:moveClaimedAnswersToAccounts
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}

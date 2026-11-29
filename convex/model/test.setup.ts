@@ -14,7 +14,11 @@ const modules = import.meta.glob("../**/*.*s");
 
 export type TestBackend = ReturnType<typeof newBackend>;
 
-export function newBackend({ transactionLimits = false } = {}) {
+type BackendOptions = {
+  transactionLimits?: NonNullable<Parameters<typeof convexTest>[0]>["transactionLimits"];
+};
+
+export function newBackend({ transactionLimits = false }: BackendOptions = {}) {
   const t = convexTest({ schema, modules, transactionLimits });
   rateLimiterTest.register(t);
   actionRetrierTest.register(t);

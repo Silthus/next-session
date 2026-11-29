@@ -104,7 +104,7 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
   });
 
-  await test.step("Remove keeps the Group out after another answer, and Undo restores it", async () => {
+  await test.step("Remove keeps the Group out after another answer, and Undo restores the Account's Answers", async () => {
     await page.getByRole("button", { name: "Remove from my groups" }).click();
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeHidden();
     await todayTile(page).click();
@@ -112,12 +112,9 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeHidden();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
     await page.goto("/me");
     await expect(page.getByRole("link", { name: /Thursday Crew/ })).toBeVisible();
-    await page.goto(first.link);
-    await todayTile(page).click();
-    await todayTile(page).click();
-    await answerToday(page);
   });
 
   await test.step("a second browser that logs in opens the Group as the same Player", async () => {
@@ -152,7 +149,9 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
 
   await test.step("keeping the same Player again and saying Not you? again releases again", async () => {
     await page.getByRole("button", { name: "Bea" }).click();
-    await answerToday(page);
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
+    await todayTile(page).click();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
     await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
     await expect(elsewhere.getByRole("main").getByText("Kept in My groups")).toBeVisible();
     await page.getByRole("button", { name: "Not you?" }).click();
@@ -524,6 +523,47 @@ test.describe("screenshots", () => {
       await shot(gmPage, "locked-gm-unlock-confirm");
     });
   }
+
+  test("an Answer given in one Group shows in the other at 390px", async ({ browser }) => {
+    const groups = [await seedGroup("Thursday Crew"), await seedGroup("Sunday Table")];
+    const account = await signUpAccount();
+    for (const { gm } of groups) {
+      await account.client.mutation(api.player.join, { shareToken: gm.shareToken, name: "Ada" });
+    }
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+    await page.addInitScript(
+      (groupIds) => {
+        for (const groupId of groupIds)
+          localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
+        localStorage.setItem("next-session.othersIntroSeen", "1");
+      },
+      groups.map(({ gm }) => gm.groupId),
+    );
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `${screenshotDir ?? ""}/${name}--390--light.png`,
+        fullPage: true,
+        animations: "disabled",
+      });
+    const [thursday, sunday] = groups;
+
+    await openAsGm(page, account, thursday!.link);
+    await expect(page.getByText("Answering as")).toContainText("Ada");
+    await answerToday(page);
+    await shot("shared-answered-in-first-group");
+
+    await page.goto(sunday!.link);
+    await expect(page.getByText("Answering as")).toContainText("Ada");
+    await expect(todayTile(page)).toHaveAccessibleName(/: Free$/);
+    await shot("shared-shown-in-second-group");
+
+    await todayTile(page).click();
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
+    await page.goto(thursday!.link);
+    await expect(todayTile(page)).toHaveAccessibleName(/: Maybe$/);
+    await shot("shared-change-back-in-first-group");
+  });
 
   for (const width of [390, 1440]) {
     for (const colorScheme of ["light", "dark"] as const) {

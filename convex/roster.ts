@@ -75,7 +75,7 @@ export const releasePlayer = mutation({
 });
 
 async function deletePlayer(ctx: MutationCtx, player: Doc<"players">) {
-  await deleteAnswersOf(ctx, player._id);
+  await deleteAnswersOf(ctx, player);
   await deleteUnlocksOf(ctx, player._id);
   await ctx.db.delete("players", player._id);
 }
