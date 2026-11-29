@@ -134,12 +134,12 @@ describe("Join", () => {
       await userEvent.tab();
     }
 
-    await userEvent.hover(screen.getByRole("button", { name: "Ana" }));
-    await userEvent.unhover(screen.getByRole("button", { name: "Ana" }));
+    const note = "Kept by an account. Only that account can answer as Ben.";
 
-    expect(screen.getByRole("tooltip").textContent).toBe(
-      "Kept by an account. Only that account can answer as Ben.",
-    );
+    await userEvent.hover(screen.getByRole("button", { name: "Ana" }));
+    expect(screen.getByRole("tooltip").textContent).toBe(note);
+    await userEvent.unhover(screen.getByRole("button", { name: "Ana" }));
+    expect(screen.getByRole("tooltip").textContent).toBe(note);
   });
 
   it("explains a locked name beside its chip", async () => {
