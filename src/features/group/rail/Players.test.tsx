@@ -284,7 +284,8 @@ describe("Players", () => {
     );
     const link = within(card).getByRole("img", { name: "Kept by an account" });
 
-    while (document.activeElement !== link) await userEvent.tab();
+    for (let tabs = 0; tabs < 5 && document.activeElement !== link; tabs++) await userEvent.tab();
+    expect(document.activeElement).toBe(link);
     await userEvent.hover(link);
     await userEvent.unhover(link);
     expect(screen.getByRole("tooltip")).toBeTruthy();

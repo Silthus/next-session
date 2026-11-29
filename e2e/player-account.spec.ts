@@ -268,6 +268,28 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
   });
 });
 
+test("the GM's note on a kept name hides once its row scrolls out of the Roster", async ({
+  page,
+}) => {
+  const { gm } = await seedGroup("Busy Table");
+  await accountClaimingWithAnAnswer(gm, "Dana");
+  for (const index of Array.from({ length: 14 }, (_, i) => i + 1)) {
+    await seedPlayer(gm, `Guest ${String(index)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await openAsGm(page, gm, `/g/${gm.groupId}`);
+  const roster = page.getByRole("region", { name: /^Players/ });
+  const note = page.getByRole("tooltip").filter({ hasText: "Kept by an account" });
+
+  await roster.getByRole("button", { name: "Add player" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(note).toBeInViewport({ ratio: 1 });
+
+  await roster.getByRole("list").evaluate((list) => list.scrollTo({ top: list.scrollHeight }));
+  await expect(note).toBeHidden();
+  await expect(roster.getByRole("img", { name: "Kept by an account" })).toBeFocused();
+});
+
 test("an Anonymous GM saves their own Group first, then answers as their locked name", async ({
   page,
 }) => {

@@ -38,7 +38,8 @@ export function useHoverNote() {
     },
     onBlur: () => setFocused(false),
   };
-  return { id, anchor: hovered || focused ? trigger : null, trigger: triggerProps };
+  const open = (hovered || focused) && trigger?.isConnected === true;
+  return { id, anchor: open ? trigger : null, trigger: triggerProps };
 }
 
 export function HoverNote({
@@ -61,13 +62,18 @@ export function HoverNote({
       const roomBelow = window.innerHeight - EDGE - box.bottom - GAP;
       const roomAbove = box.top - GAP - EDGE;
       const below = height <= roomBelow || roomBelow >= roomAbove;
-      shown.style.left = `${String(Math.max(EDGE, Math.min(box.left, window.innerWidth - EDGE - width)))}px`;
-      shown.style.top = `${String(below ? box.bottom + GAP : box.top - GAP - height)}px`;
+      const top = below ? box.bottom + GAP : box.top - GAP - height;
+      shown.style.left = `${String(clamp(box.left, EDGE, window.innerWidth - EDGE - width))}px`;
+      shown.style.top = `${String(clamp(top, EDGE, window.innerHeight - EDGE - height))}px`;
+      shown.style.visibility = shownWithin(anchor, box) ? "visible" : "hidden";
     };
     place();
+    const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    resized?.observe(shown);
     window.addEventListener("scroll", place, { capture: true, passive: true });
     window.addEventListener("resize", place);
     return () => {
+      resized?.disconnect();
       window.removeEventListener("scroll", place, { capture: true });
       window.removeEventListener("resize", place);
     };
@@ -85,4 +91,18 @@ export function HoverNote({
     </span>,
     document.body,
   );
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(value, max));
+}
+
+function shownWithin(anchor: HTMLElement, box: DOMRect) {
+  for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+    if (getComputedStyle(parent).overflow === "visible") continue;
+    const clip = parent.getBoundingClientRect();
+    if (box.bottom < clip.top || box.top > clip.bottom) return false;
+    if (box.right < clip.left || box.left > clip.right) return false;
+  }
+  return true;
 }
