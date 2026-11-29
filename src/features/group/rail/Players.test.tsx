@@ -285,8 +285,12 @@ describe("Players", () => {
       }),
     );
     expect(
-      within(card).getByRole("img", { name: "Kept by an account" }).getAttribute("title"),
-    ).toBe("Kept by an account. Only that account can answer as Ana until you unlock Ana.");
+      within(card).getByRole("img", {
+        name: "Kept by an account",
+        description:
+          "Kept by an account. Only that account can answer as Ana until you unlock Ana.",
+      }),
+    ).toBeTruthy();
     await userEvent.click(within(card).getByRole("button", { name: "More for Ben" }));
     expect(within(card).queryByRole("button", { name: "Unlock" })).toBeNull();
 
