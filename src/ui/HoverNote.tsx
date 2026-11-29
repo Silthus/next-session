@@ -12,6 +12,12 @@ import { createPortal } from "react-dom";
 const GAP = 6;
 const EDGE = 8;
 
+let keyboardLast = false;
+if (typeof document !== "undefined") {
+  document.addEventListener("keydown", () => (keyboardLast = true), true);
+  document.addEventListener("pointerdown", () => (keyboardLast = false), true);
+}
+
 export function useHoverNote() {
   const id = useId();
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
@@ -26,7 +32,7 @@ export function useHoverNote() {
     },
     onPointerLeave: () => setHovered(false),
     onFocus: (event: FocusEvent<HTMLElement>) => {
-      if (!event.currentTarget.matches(":focus-visible")) return;
+      if (!keyboardLast) return;
       setTrigger(event.currentTarget);
       setFocused(true);
     },
