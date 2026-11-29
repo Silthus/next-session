@@ -98,6 +98,35 @@ describe("Join", () => {
     );
   });
 
+  it("drops the hover on a chip that was unlocked while the pointer left", async () => {
+    function LockToggle() {
+      const [locked, setLocked] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setLocked(!locked)}>
+            Toggle lock
+          </button>
+          <Join
+            groupName="Thursday Crew"
+            players={[ana, { ...ben, locked }]}
+            onPick={vi.fn()}
+            onJoin={vi.fn(() => Promise.resolve())}
+          />
+        </>
+      );
+    }
+    renderInRouter(() => <LockToggle />);
+    const toggle = await screen.findByRole("button", { name: "Toggle lock" });
+    await userEvent.hover(screen.getByRole("button", { name: "Ben, locked" }));
+    toggle.focus();
+
+    await userEvent.keyboard("{Enter}");
+    await userEvent.unhover(screen.getByRole("button", { name: "Ben" }));
+    await userEvent.keyboard("{Enter}");
+
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
   it("explains a locked name beside its chip", async () => {
     renderJoin({
       players: [ana, { ...ben, locked: true }],

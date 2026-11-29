@@ -212,7 +212,6 @@ function PlayerChip({
   onPick: (player: RosterPlayer) => void;
 }) {
   const note = useHoverNote();
-  const lockedProps = player.locked ? note.trigger : {};
   return (
     <>
       <button
@@ -230,7 +229,7 @@ function PlayerChip({
             ? "animate-pop border-accent bg-accent-soft ring-2 ring-accent"
             : "border-line bg-paper",
         )}
-        {...lockedProps}
+        {...note.trigger}
       >
         <Avatar name={player.name} size="sm" />
         <span className="min-w-0 wrap-anywhere">{player.name}</span>

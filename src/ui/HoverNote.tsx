@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useId,
   useLayoutEffect,
   useRef,
@@ -14,6 +15,7 @@ const GAP = 6;
 const EDGE = 8;
 
 let keyboardLast = false;
+let closeOpenNote: (() => void) | null = null;
 if (typeof document !== "undefined") {
   document.addEventListener("keydown", () => (keyboardLast = true), true);
   document.addEventListener("pointerdown", () => (keyboardLast = false), true);
@@ -25,23 +27,33 @@ export function useHoverNote() {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
 
+  const close = useCallback(() => {
+    setHovered(false);
+    setFocused(false);
+  }, []);
+  const openOn = (element: HTMLElement) => {
+    if (closeOpenNote !== close) closeOpenNote?.();
+    closeOpenNote = close;
+    setTrigger(element);
+  };
+
   const triggerProps = {
     onPointerEnter: (event: PointerEvent<HTMLElement>) => {
       if (event.pointerType === "touch") return;
-      setTrigger(event.currentTarget);
+      openOn(event.currentTarget);
       setHovered(true);
     },
     onPointerLeave: () => setHovered(false),
     onFocus: (event: FocusEvent<HTMLElement>) => {
       if (!keyboardLast) return;
-      setTrigger(event.currentTarget);
+      openOn(event.currentTarget);
       setFocused(true);
     },
     onBlur: () => setFocused(false),
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key !== "Escape") return;
-      setHovered(false);
-      setFocused(false);
+      if (event.key !== "Escape" || !(hovered || focused)) return;
+      event.stopPropagation();
+      close();
     },
   };
   const open = (hovered || focused) && trigger?.isConnected === true;

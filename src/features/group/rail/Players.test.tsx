@@ -304,6 +304,38 @@ describe("Players", () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it("shows one chain link note at a time and keeps Escape inside the note", async () => {
+    const { card } = renderPlayers(
+      monthWith({
+        players: [
+          { _id: "Ana", name: "Ana", claimed: true, claimedAt: 5 },
+          { _id: "Ben", name: "Ben", claimed: true, claimedAt: 6 },
+        ],
+      }),
+    );
+    const links = within(card).getAllByRole("img", { name: "Kept by an account" });
+    const anaLink = links[0];
+    const benLink = links[1];
+    if (!anaLink || !benLink) throw new Error("Expected two chain links");
+    await userEvent.click(within(card).getByRole("button", { name: "More for Ana" }));
+    for (let tabs = 0; tabs < 8 && document.activeElement !== anaLink; tabs++) {
+      await userEvent.tab({ shift: true });
+    }
+    expect(document.activeElement).toBe(anaLink);
+
+    await userEvent.hover(benLink);
+    expect(screen.getAllByRole("tooltip").map((note) => note.textContent)).toEqual([
+      "Kept by an account. Only that account can answer as Ben until you unlock Ben.",
+    ]);
+
+    await userEvent.unhover(benLink);
+    await userEvent.tab();
+    await userEvent.tab({ shift: true });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(within(card).getByRole("button", { name: "Unlock" })).toBeTruthy();
+  });
+
   it("asks before unlocking a Claimed Player for the Share Link", async () => {
     const { card } = renderPlayers(
       monthWith({
