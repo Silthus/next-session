@@ -87,7 +87,6 @@ describe("Join", () => {
       name: "Why Ben is locked",
       description: "Kept by an account. Only that account can answer as Ben.",
     });
-    expect(noteOpenedBy(link)).toBe("Kept by an account. Only that account can answer as Ben.");
     await userEvent.click(link);
     expect(onPick).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Why Ana is locked" })).toBeNull();
@@ -405,9 +404,3 @@ describe("Join", () => {
     });
   });
 });
-
-function noteOpenedBy(button: HTMLElement) {
-  const noteId = button.getAttribute("popovertarget");
-  const note = noteId === null ? null : document.getElementById(noteId);
-  return note?.hasAttribute("popover") ? note.textContent : null;
-}

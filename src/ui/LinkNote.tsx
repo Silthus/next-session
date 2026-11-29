@@ -3,9 +3,6 @@ import { cn } from "./cn";
 import { IconLink } from "./icons";
 import { focusRing } from "./interactive";
 
-// The chain link on a Claimed Player. Tap, click or Enter opens its note as a
-// native popover: the browser keeps it above scrolling lists, and closes it on
-// Escape or a tap elsewhere. `.link-note` in index.css places it at the link.
 export function LinkNote({
   label,
   note,
@@ -40,7 +37,7 @@ export function LinkNote({
         id={noteId}
         popover="auto"
         style={{ positionAnchor: anchor }}
-        className="link-note w-max max-w-60 rounded-md border-0 bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium text-paper shadow-card"
+        className="link-note w-max max-w-60 rounded-md border-0 bg-ink px-2.5 py-2 text-left text-xs leading-snug font-medium wrap-anywhere text-paper shadow-card"
       >
         {note}
       </span>

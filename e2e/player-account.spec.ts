@@ -1,4 +1,10 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContextOptions,
+  type Page,
+} from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
 import {
@@ -72,8 +78,8 @@ async function keepByCreatingAccount(page: Page, email: string) {
   await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
 }
 
-async function freshPage(browser: Browser) {
-  const context = await browser.newContext();
+async function freshPage(browser: Browser, options: BrowserContextOptions = {}) {
+  const context = await browser.newContext(options);
   return await context.newPage();
 }
 
@@ -190,7 +196,10 @@ test("a Claimed Player answers only through its Account, which logs in from the 
   const { gm, link } = await seedGroup("Crowded Table");
   const dana = await accountClaimingWithAnAnswer(gm, "Dana");
   const stranger = await signUpAccount();
-  const danasPhone = await freshPage(browser);
+  const danasPhone = await freshPage(browser, {
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
 
   await test.step("a visitor sees Dana locked and gets Log in when picking it", async () => {
     await page.goto(link);
@@ -218,7 +227,12 @@ test("a Claimed Player answers only through its Account, which logs in from the 
 
   await test.step("Dana's own Account logs in from the chip and answers as Dana", async () => {
     await danasPhone.goto(link);
-    await danasPhone.getByRole("button", { name: "Dana, locked" }).click();
+    const note = danasPhone.getByText("Kept by an account. Only that account can answer as Dana.");
+    await danasPhone.getByRole("button", { name: "Why Dana is locked" }).tap();
+    await expect(note).toBeVisible();
+    await danasPhone.getByRole("heading", { name: "Who are you?" }).tap();
+    await expect(note).toBeHidden();
+    await danasPhone.getByRole("button", { name: "Dana, locked" }).tap();
     await logInFromTheSheet(danasPhone, dana.email);
     await expect(danasPhone.getByText("Answering as")).toContainText("Dana");
     await expect(todayTile(danasPhone)).toHaveAccessibleName(/: Free$/);

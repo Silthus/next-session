@@ -221,11 +221,14 @@ function PlayerChip({
       aria-describedby={describedBy}
       aria-label={player.locked ? `${player.name}, locked` : undefined}
       className={cn(
-        "flex min-h-11 max-w-full items-center gap-2 rounded-full py-1.5 pl-1.5 text-sm font-semibold disabled:pointer-events-none",
+        "flex max-w-full items-center gap-2 rounded-full py-1.5 pl-1.5 text-sm font-semibold disabled:pointer-events-none",
         pressable,
         player.locked
-          ? "min-w-0 pr-1"
-          : cn("border pr-3.5 hover:border-accent hover:bg-accent-soft disabled:opacity-60", look),
+          ? "min-w-0 self-stretch pr-1"
+          : cn(
+              "min-h-11 border pr-3.5 hover:border-accent hover:bg-accent-soft disabled:opacity-60",
+              look,
+            ),
       )}
     >
       <Avatar name={player.name} size="sm" />
@@ -233,11 +236,10 @@ function PlayerChip({
     </button>
   );
   if (!player.locked) return pick;
-  // The chain link is a button of its own, so the chip holds two buttons.
   return (
     <span
       className={cn(
-        "flex max-w-full items-center rounded-full border transition-colors duration-150 hover:border-accent hover:bg-accent-soft",
+        "flex min-h-11 max-w-full items-center rounded-full border transition-colors duration-150 has-[button:first-child:hover]:border-accent has-[button:first-child:hover]:bg-accent-soft",
         disabled && "opacity-60",
         look,
       )}

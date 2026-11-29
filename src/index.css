@@ -157,7 +157,12 @@ body {
   @apply bg-paper text-ink font-sans antialiased;
 }
 
-/* Without anchor positioning the browser centers the note on screen. */
+@supports not selector(:popover-open) {
+  .link-note {
+    display: none;
+  }
+}
+
 @supports (position-area: block-end) {
   .link-note {
     inset: auto;
