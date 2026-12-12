@@ -72,3 +72,8 @@ function formatMonth(date: Date): IsoMonth {
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
+
+export function visiblePlayerMonth(requested: string | undefined, today: IsoDate): IsoMonth {
+  const valid = requested !== undefined && isValidMonth(requested);
+  return valid && requested <= monthOf(bookingWindow(today).last) ? requested : monthOf(today);
+}

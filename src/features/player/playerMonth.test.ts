@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { playerMonth, visibleMonth } from "./playerMonth";
+import { visiblePlayerMonth } from "../../../shared/dates";
+import { playerMonth } from "./playerMonth";
 
 const today = "2026-10-04";
 
@@ -7,7 +8,7 @@ function october(overrides: Partial<Parameters<typeof playerMonth>[0]> = {}) {
   return playerMonth({ month: "2026-10", today, answers: {}, sessions: [], ...overrides });
 }
 
-describe("visibleMonth", () => {
+describe("visiblePlayerMonth", () => {
   it.each([
     [undefined, "2026-10"],
     ["2026-11", "2026-11"],
@@ -17,7 +18,7 @@ describe("visibleMonth", () => {
     ["2026-13", "2026-10"],
     ["soon", "2026-10"],
   ])("shows %s as %s", (requested, shown) => {
-    expect(visibleMonth(requested, today)).toBe(shown);
+    expect(visiblePlayerMonth(requested, today)).toBe(shown);
   });
 });
 
