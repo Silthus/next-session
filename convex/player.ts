@@ -108,12 +108,11 @@ export const sharePreview = internalQuery({
     const date =
       next &&
       new Intl.DateTimeFormat("en-US", {
-        weekday: "short",
         month: "short",
         day: "numeric",
         timeZone: "UTC",
       }).format(new Date(next.date));
-    return { name: group.name, description: date ? `${summary} · Next session ${date}` : summary };
+    return { name: group.name, description: date ? `${summary} · Next ${date}` : summary };
   },
 });
 
@@ -125,12 +124,7 @@ async function previewProgress(ctx: QueryCtx, groupId: Id<"groups">, month: stri
   const answers = await groupAnswersIn(ctx, groupId, players, month);
   const progress = progressOf({ players, answers, month, today: now });
   const done = progress.filter(({ answered, fillable }) => fillable > 0 && answered === fillable);
-  const label = new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${month}-01`));
-  return `${done.length} of ${roster} completed ${label}`;
+  return `${done.length}/${roster}`;
 }
 
 export const answers = query({
