@@ -27,7 +27,7 @@ async function sharedGroup() {
 }
 
 it("counts only players who finished the linked month, including claimed players", async () => {
-  const { t, groupId, shareToken, preview } = await sharedGroup();
+  const { t, shareToken, preview } = await sharedGroup();
   const { as } = await signInAccount(t);
   const ada = await as.mutation(api.player.join, { shareToken, name: "Ada" });
   const ben = await t.mutation(api.player.join, { shareToken, name: "Ben" });
@@ -45,10 +45,18 @@ it("counts only players who finished the linked month, including claimed players
     name: "Thursday Crew",
     description: "1/2 players",
   });
+});
 
+it("fits the completion count and next date in one short description", async () => {
+  const { t, groupId, shareToken, preview } = await sharedGroup();
+  for (const name of ["Ada", "Ben", "Cy"]) {
+    const playerId = await t.mutation(api.player.join, { shareToken, name });
+    await t.mutation(api.player.fillRest, { shareToken, playerId, month: "2027-01" });
+  }
+  await t.mutation(api.player.join, { shareToken, name: "Dee" });
   await seedSession(t, groupId, "2027-01-08", { published: { state: "scheduled", revision: 1 } });
   expect(await (await preview("?month=2027-01")).json()).toMatchObject({
-    description: "1/2 players · Next Jan 8",
+    description: "3/4 players · Next Jan 8",
   });
 });
 
