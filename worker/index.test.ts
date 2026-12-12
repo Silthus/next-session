@@ -81,7 +81,7 @@ describe("Share Link previews", () => {
   const link = `${app}/s/AbC9_-xZ12?month=2027-01`;
   const preview = {
     name: 'Dice & "Dragons" <night> $&',
-    description: "3 of 5 players completed January 2027 · Next session Fri, Jan 8",
+    description: "3/4 players · Next Jan 8",
   };
 
   it("serves the month preview in the first HTML and preserves the app", async () => {
@@ -95,9 +95,9 @@ describe("Share Link previews", () => {
     );
     expect(response.headers.get("cache-control")).toContain("no-store");
     const html = await response.text();
-    expect(html).toContain(
-      '<meta property="og:title" content="Dice &amp; &quot;Dragons&quot; &lt;night&gt; $&amp; · Next Session"',
-    );
+    const title = "Dice &amp; &quot;Dragons&quot; &lt;night&gt; $&amp;";
+    expect(html).toContain(`<meta property="og:title" content="${title}"`);
+    expect(html).toContain(`<meta name="twitter:title" content="${title}"`);
     expect(html).toContain(`<meta property="og:description" content="${preview.description}"`);
     expect(html).toContain(`<meta name="twitter:description" content="${preview.description}"`);
     expect(html).toContain('<div id="root"></div>');

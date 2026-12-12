@@ -19,7 +19,7 @@ async function previewTags(target: URL, origin: string) {
     if (!response.ok) return "";
     const preview = (await response.json()) as { name?: unknown; description?: unknown };
     if (typeof preview.name !== "string" || typeof preview.description !== "string") return "";
-    const title = escapeHtml(`${preview.name} · Next Session`);
+    const title = escapeHtml(preview.name);
     const description = escapeHtml(preview.description);
     const image = `${origin}/apple-touch-icon.png`;
     return `<meta property="og:type" content="website">

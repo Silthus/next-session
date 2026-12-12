@@ -43,7 +43,20 @@ it("counts only players who finished the linked month, including claimed players
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     name: "Thursday Crew",
-    description: "1 of 2 players completed January 2027",
+    description: "1/2 players",
+  });
+});
+
+it("fits the completion count and next date in one short description", async () => {
+  const { t, groupId, shareToken, preview } = await sharedGroup();
+  for (const name of ["Ada", "Ben", "Cy"]) {
+    const playerId = await t.mutation(api.player.join, { shareToken, name });
+    await t.mutation(api.player.fillRest, { shareToken, playerId, month: "2027-01" });
+  }
+  await t.mutation(api.player.join, { shareToken, name: "Dee" });
+  await seedSession(t, groupId, "2027-01-08", { published: { state: "scheduled", revision: 1 } });
+  expect(await (await preview("?month=2027-01")).json()).toMatchObject({
+    description: "3/4 players · Next Jan 8",
   });
 });
 
@@ -59,7 +72,7 @@ it("shows only the next published session, even outside the selected month", asy
 
   expect(await (await preview()).json()).toEqual({
     name: "Thursday Crew",
-    description: "No players yet · Next session Fri, Jan 8",
+    description: "No players yet · Next Jan 8",
   });
 });
 
@@ -69,7 +82,7 @@ it("counts remaining dates for the current month and skips completion for past m
   await t.mutation(api.player.fillRest, { shareToken, playerId, month: "2026-12" });
   for (const search of ["", "?month=bad", "?month=2027-03"]) {
     expect(await (await preview(search)).json()).toMatchObject({
-      description: "1 of 1 player completed December 2026",
+      description: "1/1 player",
     });
   }
   expect(await (await preview("?month=2026-11")).json()).toMatchObject({
