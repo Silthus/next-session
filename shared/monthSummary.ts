@@ -61,12 +61,12 @@ export function summarizeMonth<Player extends PlayerRow, Session extends Session
   return { days, bestNights: bestNights(days), progress: progressOf(input) };
 }
 
-function progressOf<Player extends PlayerRow, Session extends SessionRow>({
+export function progressOf<Player extends PlayerRow>({
   month,
   today,
   players,
   answers,
-}: MonthSummaryInput<Player, Session>): PlayerProgress<Player>[] {
+}: Omit<MonthSummaryInput<Player, SessionRow>, "sessions">): PlayerProgress<Player>[] {
   return players.map((player) => {
     const answered = new Set(answers.filter((a) => a.playerId === player._id).map((a) => a.date));
     return { player, ...monthProgress(month, today, answered) };

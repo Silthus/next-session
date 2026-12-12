@@ -1,8 +1,22 @@
 import { v } from "convex/values";
-import { isBookable, isBookableMonth, isValidMonth, todayUtc, type IsoDate } from "../shared/dates";
+import {
+  isBookable,
+  isBookableMonth,
+  isValidMonth,
+  todayUtc,
+  visiblePlayerMonth,
+  type IsoDate,
+} from "../shared/dates";
+import { progressOf } from "../shared/monthSummary";
 import { MAX_PLAYERS_PER_GROUP } from "../shared/limits";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import {
+  internalQuery,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 import { answersOf, fillRest as fillRestOf, groupAnswersIn, setAnswer } from "./availability";
 import {
   currentAccount,
@@ -27,10 +41,11 @@ import {
   validName,
 } from "./model/players";
 import { enforceRateLimit } from "./model/rateLimits";
-import { datedSessionOf } from "./sessionLifecycle";
+import { datedSessionOf, isScheduled } from "./sessionLifecycle";
 import { calendarInvitesIn } from "./sessionMail";
 import { track } from "./model/telemetry";
 import { groupTimeOf, sessionTimeAndPlace, sessionTimeAndPlaceFields } from "./model/timeAndPlace";
+import { upcomingSessions } from "./model/upcomingSessions";
 import { answerValue, datedSession } from "./schema";
 
 const answered = v.object({ keptNow: v.boolean() });
@@ -74,6 +89,49 @@ export const group = query({
     };
   },
 });
+
+export const sharePreview = internalQuery({
+  args: { shareToken: v.string(), requestedMonth: v.optional(v.string()) },
+  returns: v.union(v.object({ name: v.string(), description: v.string() }), v.null()),
+  handler: async (ctx, { shareToken, requestedMonth }) => {
+    const group = await groupByShareToken(ctx, shareToken);
+    if (!group) return null;
+    const now = today();
+    const month = visiblePlayerMonth(requestedMonth, now);
+    const [summary, sessions] = await Promise.all([
+      previewProgress(ctx, group._id, month, now),
+      upcomingSessions(ctx, group._id),
+    ]);
+    const next = sessions.find(
+      (session) => session.published?.state === "scheduled" && isScheduled(session),
+    );
+    const date =
+      next &&
+      new Intl.DateTimeFormat("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      }).format(new Date(next.date));
+    return { name: group.name, description: date ? `${summary} · Next session ${date}` : summary };
+  },
+});
+
+async function previewProgress(ctx: QueryCtx, groupId: Id<"groups">, month: string, now: IsoDate) {
+  const players = await rosterOf(ctx, groupId);
+  if (players.length === 0) return "No players yet";
+  const roster = players.length === 1 ? "1 player" : `${players.length} players`;
+  if (!isBookableMonth(month, now)) return roster;
+  const answers = await groupAnswersIn(ctx, groupId, players, month);
+  const progress = progressOf({ players, answers, month, today: now });
+  const done = progress.filter(({ answered, fillable }) => fillable > 0 && answered === fillable);
+  const label = new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${month}-01`));
+  return `${done.length} of ${roster} completed ${label}`;
+}
 
 export const answers = query({
   args: { shareToken: v.string(), playerId: v.string(), month: v.string() },

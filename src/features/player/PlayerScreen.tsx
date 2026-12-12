@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type ComponentProps, type ReactNode }
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
 import { fillRestDates, type Answer } from "../../../shared/answers";
-import { monthOf, type IsoDate, type IsoMonth } from "../../../shared/dates";
+import { monthOf, visiblePlayerMonth, type IsoDate, type IsoMonth } from "../../../shared/dates";
 import { codeMessage, errorMessage } from "../../lib/errors";
 import {
   forgetPlayer,
@@ -30,7 +30,7 @@ import { HeaderAccount } from "../group/rail/HeaderAccount";
 import { Join } from "./Join";
 import { KeepGroup } from "./KeepGroup";
 import { PlayerCalendar, type OthersOverlay } from "./PlayerCalendar";
-import { isPastMonth, visibleMonth } from "./playerMonth";
+import { isPastMonth } from "./playerMonth";
 import { useTodayUtc } from "./useTodayUtc";
 
 type PlayerGroupView = NonNullable<FunctionReturnType<typeof api.player.group>>;
@@ -409,7 +409,7 @@ function PlayerAnswers({
   const [answered, setAnswered] = useState(false);
   const [loadedMonths, setLoadedMonths] = useState<ReadonlySet<IsoMonth>>(() => new Set());
   const today = useTodayUtc();
-  const month = visibleMonth(requestedMonth, today);
+  const month = visiblePlayerMonth(requestedMonth, today);
   const { playerId } = player;
   const answers = useQuery(api.player.answers, { shareToken, playerId, month });
   const saveAnswer = useMutation(api.player.answer).withOptimisticUpdate((store, args) => {

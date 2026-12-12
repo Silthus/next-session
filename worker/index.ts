@@ -1,3 +1,5 @@
+import { previewTarget, withPreview } from "./sharePreview";
+
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
   CONVEX_SITE_URL: string;
@@ -113,6 +115,9 @@ export default {
     if (isIngest(url)) return handleIngest(request, url);
     if (isCalendar(url)) return handleCalendar(request, url, env);
     const lonirUrl = legacyRedirect(url);
-    return lonirUrl ? Promise.resolve(Response.redirect(lonirUrl, 302)) : env.ASSETS.fetch(request);
+    if (lonirUrl) return Promise.resolve(Response.redirect(lonirUrl, 302));
+    const target = previewTarget(request, url, env.CONVEX_SITE_URL);
+    if (!target) return env.ASSETS.fetch(request);
+    return withPreview(env.ASSETS.fetch(new Request(new URL("/", url))), target, url.origin);
   },
 };

@@ -130,6 +130,10 @@ The Convex backend: every query, mutation and HTTP route the web app and the out
   handler: auth in auth.ts
   trust: visitor
   control: none — the Convex Auth library owns these routes and their token checks; sign-ups pass the project's rate limits in admitAnonymousSignUp and admitAccountSignUp
+- share preview: GET /preview/<Share Token>, a chat app reads the Group name, monthly completion count, Roster size and next scheduled date
+  handler: sharePreview in http.ts
+  trust: visitor
+  control: groupByShareToken looks up the current Share Token on every request. The query returns the Group name and a one-line summary of the counts and next published scheduled date.
 - calendar download: GET /cal/s/<Share Token>.ics, whoever holds a Share Link downloads its Group's upcoming scheduled Sessions as a calendar file
   handler: downloadGroupCalendar in calendarFiles.ts
   trust: visitor

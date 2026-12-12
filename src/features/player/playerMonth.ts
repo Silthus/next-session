@@ -3,7 +3,6 @@ import {
   addMonths,
   bookingWindow,
   isBookable,
-  isValidMonth,
   monthDays,
   monthOf,
   type IsoDate,
@@ -35,11 +34,6 @@ export type PlayerMonthInput = {
   answers: Record<IsoDate, Answer>;
   sessions: DatedSession[];
 };
-
-export function visibleMonth(requested: string | undefined, today: IsoDate): IsoMonth {
-  const valid = requested !== undefined && isValidMonth(requested);
-  return valid && requested <= lastBookableMonth(today) ? requested : monthOf(today);
-}
 
 export function playerMonth({ month, today, answers, sessions }: PlayerMonthInput) {
   const answered = new Set(Object.keys(answers));
