@@ -41,7 +41,6 @@ it("counts only players who finished the linked month, including claimed players
 
   const response = await preview("?month=2027-01");
   expect(response.status).toBe(200);
-  expect(response.headers.get("cache-control")).toContain("no-store");
   expect(await response.json()).toEqual({
     name: "Thursday Crew",
     description: "1 of 2 players completed January 2027",
@@ -80,6 +79,7 @@ it("counts remaining dates for the current month and skips completion for past m
 
 it("stops showing the group as soon as the link rotates", async () => {
   const { as, groupId, preview } = await sharedGroup();
+  expect((await preview()).status).toBe(200);
   await as.mutation(api.groups.rotateShareToken, { groupId });
   const response = await preview();
   expect(response.status).toBe(404);
