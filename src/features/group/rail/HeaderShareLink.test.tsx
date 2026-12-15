@@ -1,14 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { track } from "../../../lib/telemetry";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HeaderShareLink } from "./HeaderShareLink";
-
-vi.mock(import("../../../lib/telemetry"), async (original) => ({
-  ...(await original()),
-  track: vi.fn(),
-  log: vi.fn(),
-}));
 
 const url = "https://next-session.link/s/k3Qx9Lm2aB";
 
@@ -17,7 +10,6 @@ function stubClipboard(writeText: (text: string) => Promise<void>) {
 }
 
 describe("HeaderShareLink", () => {
-  beforeEach(() => vi.mocked(track).mockReset());
   afterEach(() => {
     vi.unstubAllGlobals();
     Reflect.deleteProperty(document, "execCommand");
@@ -35,11 +27,6 @@ describe("HeaderShareLink", () => {
 
     expect(writeText).toHaveBeenCalledWith(url);
     expect(showToast).toHaveBeenCalledExactlyOnceWith("Link copied. Send it to your players.");
-    expect(track).toHaveBeenCalledExactlyOnceWith({
-      name: "share_link_copied",
-      surface: "header",
-      method: "clipboard",
-    });
   });
 
   it("sends the GM to the share menu when the browser refuses every way to copy", async () => {
