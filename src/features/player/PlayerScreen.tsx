@@ -70,6 +70,7 @@ export function PlayerScreen({
       shareToken={shareToken}
       group={group}
       account={account}
+      onManage={() => onOwnGroup(group.groupId)}
       requestedMonth={requestedMonth}
       onMonthChange={onMonthChange}
     />
@@ -80,12 +81,14 @@ function PlayerGroup({
   shareToken,
   group,
   account,
+  onManage,
   requestedMonth,
   onMonthChange,
 }: {
   shareToken: string;
   group: PlayerGroupView;
   account: Account;
+  onManage: () => void;
   requestedMonth: string | undefined;
   onMonthChange: MonthChange;
 }) {
@@ -183,14 +186,23 @@ function PlayerGroup({
       keepWithGoogle && keep && (() => void keepWithGoogle(keep).catch(keeper.refuseSave)),
   };
 
+  const signedIn = account.status === "anonymous" || account.status === "account";
+  const owned = useQuery(api.groups.get, signedIn ? { groupId: group.groupId } : "skip");
   const accountControl = (
-    <AccountControl
-      status={account.status}
-      email={account.email}
-      image={account.image}
-      onLogIn={() => setSheet("logIn")}
-      onLogOut={() => void account.signOut()}
-    />
+    <div className="flex items-center gap-2">
+      {owned && (
+        <Button variant="soft" size="sm" onClick={onManage}>
+          GM view
+        </Button>
+      )}
+      <AccountControl
+        status={account.status}
+        email={account.email}
+        image={account.image}
+        onLogIn={() => setSheet("logIn")}
+        onLogOut={() => void account.signOut()}
+      />
+    </div>
   );
 
   return (

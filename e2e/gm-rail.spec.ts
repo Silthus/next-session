@@ -103,6 +103,22 @@ test("Back to a previous month uses the current link after rotation", async ({ p
   await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
 });
 
+test("an anonymous owner can manage a calendar reopened in a fresh tab", async ({
+  page,
+  context,
+}) => {
+  const gm = await signInAnonymousGm();
+  await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
+  const bookmark = page.url();
+  const tab = await context.newPage();
+  await tab.goto(bookmark);
+  await expect(tab.getByRole("heading", { name: "Who are you?" })).toBeVisible();
+  await tab.getByRole("button", { name: "GM view" }).click();
+  await expect(tab.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(tab).toHaveURL(bookmark);
+});
+
 test("the GM shares the month they are looking at, and players open on it", async ({
   page,
   browser,
@@ -129,6 +145,7 @@ test("the GM shares the month they are looking at, and players open on it", asyn
   const player = await playerContext.newPage();
   await player.goto(copied);
   await player.getByRole("button", { name: "Ana", exact: true }).click();
+  await expect(player.getByRole("button", { name: "GM view" })).toHaveCount(0);
   await expect(
     player.getByRole("heading", { level: 2, name: new RegExp(`^${monthName(nextMonth)}`) }),
   ).toBeVisible();

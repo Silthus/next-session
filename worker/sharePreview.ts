@@ -19,7 +19,7 @@ async function previewTags(target: URL | "dashboard", origin: string) {
     return tagsFor(
       origin,
       "Private GM dashboard",
-      "For players, copy the player link from the group header.",
+      "Open your calendar and tap Copy link to invite players.",
     );
   }
   try {

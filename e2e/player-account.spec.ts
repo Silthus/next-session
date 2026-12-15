@@ -382,7 +382,10 @@ test("an Anonymous GM keeping their own link saves first, then keeps the Player"
   await expect(page.getByRole("dialog")).toBeHidden();
   await expect(page.getByRole("main").getByText("Kept in My groups")).toBeVisible();
 
-  await page.goto(`/g/${gm.groupId}`);
+  await page.goto(link);
+  await expect(page.getByText("Answering as")).toContainText("Gus");
+  await page.getByRole("button", { name: "GM view" }).click();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
 });
 
