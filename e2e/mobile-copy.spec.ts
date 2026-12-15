@@ -39,7 +39,7 @@ test("a phone that refuses clipboard writes still copies the link from the group
   const gm = await signInAnonymousGm();
   await openAsGm(page, gm, `/g/${gm.groupId}`);
 
-  await page.getByRole("button", { name: "Copy player link" }).tap();
+  await page.getByRole("button", { name: "Copy link" }).tap();
   await expect(toastRegion(page)).toContainText("Link copied. Send it to your players.");
   await expect(page.locator("textarea")).toHaveCount(0);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -73,7 +73,7 @@ test("a phone keeps the Share menu open with the link to long-press when both cl
   });
   const gm = await signInAnonymousGm();
   await openAsGm(page, gm, `/g/${gm.groupId}`);
-  await page.getByRole("button", { name: "Share player link" }).tap();
+  await page.getByRole("button", { name: "Share link" }).tap();
   await page.getByRole("button", { name: "Copy", exact: true }).tap();
 
   await expect(page.getByText("Long-press the link to copy it.")).toBeVisible();

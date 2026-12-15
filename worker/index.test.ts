@@ -91,7 +91,7 @@ describe("Share Link previews", () => {
     const html = await response.text();
     expect(html).toContain('<meta property="og:title" content="Private GM dashboard"');
     expect(html).toContain(
-      '<meta property="og:description" content="For players, copy the player link from the group header."',
+      '<meta property="og:description" content="Open your calendar and tap Copy link to invite players."',
     );
     expect(html).not.toContain("k57abc123");
     expect(forwarded).toEqual([]);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import type { Answer } from "../shared/answers";
-import { monthOf, type IsoDate } from "../shared/dates";
+import { monthOf, todayUtc, type IsoDate } from "../shared/dates";
 
 export const convexUrl = process.env.E2E_CONVEX_URL!;
 export const password = "game-night-2026";
@@ -93,6 +93,10 @@ export async function seedPlayer(gm: Gm, name: string, answers: Record<string, A
       answer,
     });
   }
+}
+
+export function calendarPath(shareToken: string, month = monthOf(todayUtc(Date.now()))) {
+  return `/s/${shareToken}?month=${month}`;
 }
 
 export async function openAsGm(page: Page, gm: Pick<Gm, "tokens">, path: string) {

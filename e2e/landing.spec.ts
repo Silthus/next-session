@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import {
+  calendarPath,
   failRequest,
   interceptSync,
   password,
@@ -17,7 +18,7 @@ async function createLink(page: Page) {
   await expect(page.getByText("Your link is ready. Send it to your players.")).toBeVisible();
   const shareLink = (await page.locator("code").textContent()) ?? "";
   const groupPath = (await openGroupLink(page).getAttribute("href")) ?? "";
-  return { shareLink, groupPath };
+  return { shareLink, groupPath, calendar: calendarPath(shareLink.split("/s/")[1]!) };
 }
 
 function openGroupLink(page: Page) {
@@ -128,7 +129,7 @@ async function logIn(sheet: Locator, email: string) {
 }
 
 test("one click puts the link in hand and lands the GM on their Group", async ({ page }) => {
-  const { shareLink, groupPath } = await createLink(page);
+  const { shareLink, groupPath, calendar } = await createLink(page);
 
   expect(shareLink).toMatch(shareLinkPattern);
   expect(groupPath).toMatch(/^\/g\/\w+$/);
@@ -136,10 +137,10 @@ test("one click puts the link in hand and lands the GM on their Group", async ({
   await expect(page.getByRole("link", { name: "Share via WhatsApp" })).toBeVisible();
 
   await openGroupLink(page).click();
-  await expect(page).toHaveURL(groupPath);
+  await expect(page).toHaveURL(calendar);
 
   await page.goto("/");
-  await expect(page).toHaveURL(groupPath);
+  await expect(page).toHaveURL(calendar);
 });
 
 test("saving to a new Account keeps the Share Link, and logging in finds the Group", async ({
@@ -147,13 +148,13 @@ test("saving to a new Account keeps the Share Link, and logging in finds the Gro
   browser,
 }) => {
   const email = await reserveAccountSignUp();
-  const { shareLink, groupPath } = await createLink(page);
+  const { shareLink, calendar } = await createLink(page);
 
   await saveToNewAccount(page, email, email.replace(/^gm/, "GM"));
   await expect(page.locator("code")).toHaveText(shareLink);
 
   const otherDevice = await logInFromElsewhere(browser, email);
-  await expect(otherDevice.page).toHaveURL(groupPath);
+  await expect(otherDevice.page).toHaveURL(calendar);
   expect(await otherDevice.sawMyGroups()).toBe(false);
   await otherDevice.close();
 });
@@ -182,7 +183,7 @@ test.describe("a Save whose move fails after the sign-in", () => {
   test("goes through on retry from the landing", async ({ page, browser }) => {
     const email = await reserveAccountSignUp();
     await failFinishSaves(page, [serverError]);
-    const { shareLink, groupPath } = await createLink(page);
+    const { shareLink, calendar } = await createLink(page);
 
     await page.getByRole("button", { name: "save it to an account" }).click();
     const sheet = await fillSaveSheet(page, email);
@@ -193,16 +194,16 @@ test.describe("a Save whose move fails after the sign-in", () => {
     await expect(page.getByRole("status").filter({ hasText: `Saved to ${email}.` })).toBeFocused();
     await expect(page.locator("code")).toHaveText(shareLink);
     const otherDevice = await logInFromElsewhere(browser, email);
-    await expect(otherDevice.page).toHaveURL(groupPath);
+    await expect(otherDevice.page).toHaveURL(calendar);
     await otherDevice.close();
   });
 
   test("goes through on retry from the Group header", async ({ page }) => {
     const email = await reserveAccountSignUp();
     await failFinishSaves(page, [serverError]);
-    const { shareLink, groupPath } = await createLink(page);
+    const { shareLink, calendar } = await createLink(page);
     await openGroupLink(page).click();
-    await expect(page).toHaveURL(groupPath);
+    await expect(page).toHaveURL(calendar);
 
     await page.getByRole("button", { name: "Save your group" }).click();
     const sheet = await fillSaveSheet(page, email);
@@ -210,7 +211,7 @@ test.describe("a Save whose move fails after the sign-in", () => {
     await sheet.getByRole("button", { name: "Finish saving" }).click();
 
     await expect(toastRegion(page)).toHaveText("Saved. Open it anywhere with your account.");
-    await expect(page).toHaveURL(new RegExp(`^[^?]*${groupPath}`));
+    await expect(page).toHaveURL(calendar);
     await expect(page.getByText(shareLink.replace(/^[^/]+/, ""))).toBeVisible();
   });
 
@@ -219,9 +220,9 @@ test.describe("a Save whose move fails after the sign-in", () => {
   }) => {
     const email = await reserveAccountSignUp();
     await failFinishSaves(page, [serverError]);
-    const { shareLink, groupPath } = await createLink(page);
+    const { shareLink, calendar } = await createLink(page);
     await openGroupLink(page).click();
-    await expect(page).toHaveURL(groupPath);
+    await expect(page).toHaveURL(calendar);
 
     await page.getByRole("button", { name: "Save your group" }).click();
     const sheet = await fillSaveSheet(page, email);
@@ -229,7 +230,7 @@ test.describe("a Save whose move fails after the sign-in", () => {
     await sheet.getByRole("button", { name: "Close" }).click();
 
     await expect(toastRegion(page)).toHaveText("Saved. Open it anywhere with your account.");
-    await expect(page).toHaveURL(new RegExp(`^[^?]*${groupPath}`));
+    await expect(page).toHaveURL(calendar);
     await expect(page.getByText(shareLink.replace(/^[^/]+/, ""))).toBeVisible();
   });
 });
@@ -237,28 +238,28 @@ test.describe("a Save whose move fails after the sign-in", () => {
 test.describe("a Group page that opens on a pending Save, as after Google's redirect", () => {
   async function leaveSavePending(page: Page, failures: object[]) {
     await failFinishSaves(page, failures);
-    const { shareLink, groupPath } = await createLink(page);
+    const { shareLink, calendar } = await createLink(page);
     await openGroupLink(page).click();
-    await expect(page).toHaveURL(groupPath);
+    await expect(page).toHaveURL(calendar);
     await page.getByRole("button", { name: "Save your group" }).click();
     const sheet = await fillSaveSheet(page, await reserveAccountSignUp());
     await expect(sheet.getByRole("alert")).toHaveText("That didn't work. Try again.");
-    return { shareLink, groupPath };
+    return { shareLink, calendar };
   }
 
   test("moves the Group, says Saved once, and stays on it", async ({ page }) => {
-    const { shareLink, groupPath } = await leaveSavePending(page, [serverError]);
+    const { shareLink, calendar } = await leaveSavePending(page, [serverError]);
 
     await page.reload();
 
     await expect(toastRegion(page)).toHaveText("Saved. Open it anywhere with your account.");
-    await expect(page).toHaveURL(new RegExp(`^[^?]*${groupPath}`));
+    await expect(page).toHaveURL(calendar);
     await expect(page.getByText(shareLink.replace(/^[^/]+/, ""))).toBeVisible();
     await expect(page.getByRole("button", { name: "Save your group" })).toBeHidden();
   });
 
   test("offers to finish when the move fails again", async ({ page }) => {
-    const { groupPath } = await leaveSavePending(page, [serverError, serverError]);
+    const { calendar } = await leaveSavePending(page, [serverError, serverError]);
 
     await page.reload();
     const sheet = page.getByRole("dialog", { name: "Keep your group" });
@@ -266,7 +267,7 @@ test.describe("a Group page that opens on a pending Save, as after Google's redi
     await sheet.getByRole("button", { name: "Finish saving" }).click();
 
     await expect(toastRegion(page)).toHaveText("Saved. Open it anywhere with your account.");
-    await expect(page).toHaveURL(new RegExp(`^[^?]*${groupPath}`));
+    await expect(page).toHaveURL(calendar);
   });
 });
 

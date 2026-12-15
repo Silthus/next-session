@@ -3,7 +3,7 @@ import { useQuery } from "convex/react";
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
-import { monthOf, type IsoDate, type IsoMonth } from "../../../shared/dates";
+import { monthOf, type IsoMonth } from "../../../shared/dates";
 import { summarizeMonth } from "../../../shared/monthSummary";
 import { isImeComposing } from "../../lib/keyboard";
 import { dismissNudge, nudgeDismissedAt, rememberLastGroup } from "../../lib/storage";
@@ -33,7 +33,7 @@ import { showsNudge } from "./rail/nudge";
 import { Players } from "./rail/Players";
 import { Sessions } from "./rail/Sessions";
 import { useRailActions } from "./rail/useRailActions";
-import { shareLinkUrl } from "./shareLink";
+import { useCalendarNavigation } from "./useCalendarNavigation";
 import { useWideLayout } from "./rail/useWideLayout";
 import { GroupFrame } from "./GroupFrame";
 import { useToast, type GroupToast, type ShowToast } from "./useToast";
@@ -214,10 +214,7 @@ function GroupSurface({
   const [openedAt] = useState(() => Date.now());
   const [addPlayerRequests, setAddPlayerRequests] = useState(0);
   const navigate = useNavigate({ from: "/g/$groupId" });
-  const showMonth = (next: IsoMonth) => void navigate({ search: { month: next } });
-  const selectDay = (day: IsoDate | null) =>
-    void navigate({ search: (previous) => ({ ...previous, day: day ?? undefined }) });
-  const openDay = (day: IsoDate) => void navigate({ search: { month: monthOf(day), day } });
+  const { shareUrl, showMonth, selectDay, openDay } = useCalendarNavigation(group, search, today);
   const selectedDay = loaded ? visibleDay(search.day, loaded.month) : null;
   const closeDay = () => {
     selectDay(null);
@@ -263,12 +260,6 @@ function GroupSurface({
       onOpenTimeAndPlace={openTimeAndPlace}
     />
   );
-  const shareUrl = shareLinkUrl({
-    origin: window.location.origin,
-    shareToken: group.shareToken,
-    month: requestedMonth,
-    today,
-  });
   const frame = (body: ReactNode) => (
     <GroupFrame
       heading={heading}

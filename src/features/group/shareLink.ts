@@ -1,6 +1,6 @@
 import { monthOf, type IsoDate, type IsoMonth } from "../../../shared/dates";
 
-export function shareLinkUrl({
+export function shareLink({
   origin,
   shareToken,
   month,
@@ -10,10 +10,14 @@ export function shareLinkUrl({
   shareToken: string;
   month: IsoMonth;
   today: IsoDate;
-}): string {
+}) {
   const url = new URL(`/s/${encodeURIComponent(shareToken)}`, origin);
-  url.searchParams.set("month", answerableMonth(month, today));
-  return url.href;
+  const search = { month: answerableMonth(month, today) };
+  url.searchParams.set("month", search.month);
+  return {
+    href: url.href,
+    mask: { to: "/s/$shareToken", params: { shareToken }, search } as const,
+  };
 }
 
 function answerableMonth(month: IsoMonth, today: IsoDate): IsoMonth {

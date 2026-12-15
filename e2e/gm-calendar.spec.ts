@@ -3,6 +3,7 @@ import { api } from "../convex/_generated/api";
 import { addMonths, monthOf, todayUtc } from "../shared/dates";
 import { weekdayColumn } from "../src/features/group/calendar/calendarDates";
 import {
+  calendarPath,
   openAsGm,
   seedPlayer,
   signInAnonymousGm,
@@ -39,14 +40,15 @@ test("the GM reads the heat-map and sees who is free on a night", async ({ page 
   await expect(dayCell(page, /, \w+ 7: 0 free, 0 maybe, 1 busy, 2 not answered$/)).toBeVisible();
 
   await dayCell(page, /, \w+ 6: /).click();
-  await expect(page).toHaveURL(new RegExp(`day=${night(6)}`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
   const panel = page.getByRole("region", { name: /, \w+ 6$/ });
   await expect(panel.getByText("1 free")).toBeVisible();
+  await page.reload();
+  await expect(panel).toBeVisible();
   await expect(panel.getByRole("listitem")).toHaveText([/Ana.*Free/, /Ben.*Maybe/, /Chiara.*Busy/]);
 
   await panel.getByRole("button", { name: "Close" }).click();
   await expect(panel).toBeHidden();
-  await expect(page).not.toHaveURL(/day=/);
   await expect(dayCell(page, /, \w+ 6: /)).toBeFocused();
 });
 
@@ -70,12 +72,11 @@ test.describe("on a phone", () => {
     const expectBackOnNight6 = async () => {
       await expect(detail).toBeHidden();
       await expect(monthHeading).toHaveText(month);
-      await expect(page).not.toHaveURL(/day=/);
       await expect(night6).toBeFocused();
     };
 
     await openNight6();
-    await expect(page).toHaveURL(new RegExp(`day=${night(6)}`));
+    await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
     await expect(detail.getByRole("listitem")).toHaveText([
       /Ana.*Free/,
       /Ben.*Maybe/,
@@ -139,7 +140,7 @@ test.describe("on a phone", () => {
       .getByRole("region", { name: "Sessions" })
       .getByRole("button", { name: /, \w+ 6/ })
       .tap();
-    await expect(page).toHaveURL(new RegExp(`month=${nextMonth}&day=${night(6)}`));
+    await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
     await expect(page.getByRole("region", { name: /, \w+ 6$/ }).getByRole("heading")).toBeFocused();
   });
 });
@@ -356,11 +357,11 @@ test("another GM's Group or a malformed id falls back to the GM's own Group", as
   const gm = await signInAnonymousGm();
   const stranger = await signInAnonymousGm();
   await openAsGm(page, gm, `/g/${stranger.groupId}`);
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}$`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
   await expect(page.getByRole("heading", { level: 1, name: "My group" })).toBeVisible();
 
   await page.goto("/g/not-a-group");
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}$`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
   await expect(page.getByRole("heading", { level: 1, name: "My group" })).toBeVisible();
 });
 

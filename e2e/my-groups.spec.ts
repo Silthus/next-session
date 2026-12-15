@@ -1,7 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 import { api } from "../convex/_generated/api";
 import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
-import { openAsGm, seedPlayer, signInAnonymousGm, signUpAccount, toastRegion } from "./helpers";
+import {
+  calendarPath,
+  openAsGm,
+  seedPlayer,
+  signInAnonymousGm,
+  signUpAccount,
+  toastRegion,
+} from "./helpers";
 
 const today = todayUtc(Date.now());
 const nextMonth = addMonths(monthOf(today), 1);
@@ -158,6 +165,6 @@ test("/me sends anyone but an Account away without showing them the page", async
 
   const gm = await signInAnonymousGm();
   await openAsGm(page, gm, "/me");
-  await expect(page).toHaveURL(`/g/${gm.groupId}`);
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
   expect(await sawMyGroupsPage()).toBe(false);
 });
