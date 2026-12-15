@@ -1,6 +1,6 @@
 # Worker
 
-The Cloudflare Worker in front of the web app: it serves the built assets, adds social previews to Share Links, redirects legacy Lonir Share Links, proxies PostHog ingestion under /ingest, and proxies calendar files under /cal to the Convex site.
+The Cloudflare Worker in front of the web app: it serves the built assets, adds social previews to Share Links and a fixed warning to private GM dashboard links, redirects legacy Lonir Share Links, proxies PostHog ingestion under /ingest, and proxies calendar files under /cal to the Convex site.
 
 ## entrances
 - worker fetch: every HTTP request to next-session.link, from anyone on the web

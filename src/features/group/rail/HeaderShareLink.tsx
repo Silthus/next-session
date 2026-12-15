@@ -61,9 +61,13 @@ export function HeaderShareLink({
           type="button"
           aria-label="Copy player link"
           onClick={copyAndConfirm}
-          className={cn(iconButton, copied && "text-free hover:text-free")}
+          className={cn(
+            "inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs font-medium",
+            copied ? "bg-free text-white dark:text-paper" : "bg-accent-soft text-accent-strong",
+          )}
         >
           {copied ? <IconCheck /> : <IconCopy />}
+          Player link
         </button>
       )}
       <Popover

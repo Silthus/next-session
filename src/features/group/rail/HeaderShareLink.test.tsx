@@ -29,7 +29,9 @@ describe("HeaderShareLink", () => {
     const showToast = vi.fn();
     render(<HeaderShareLink url={url} onRotate={vi.fn()} showToast={showToast} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Copy player link" }));
+    const copyButton = screen.getByRole("button", { name: "Copy player link" });
+    expect(copyButton.textContent).toBe("Player link");
+    await userEvent.click(copyButton);
 
     expect(writeText).toHaveBeenCalledWith(url);
     expect(showToast).toHaveBeenCalledExactlyOnceWith("Link copied. Send it to your players.");

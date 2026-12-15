@@ -65,7 +65,7 @@ describe("the new app", () => {
     "/s/AbC9_-x",
     "/s/AbC9_-xZ/extra",
     "/s/AbC9.-xZ",
-    "/g/k57abc123?month=2026-11",
+    "/g/k57abc123/settings",
     "/assets/index-abc123.js",
   ])("serves %s from static assets", async (path) => {
     const { response, requested } = await visit(path);
@@ -83,6 +83,19 @@ describe("Share Link previews", () => {
     name: 'Dice & "Dragons" <night> $&',
     description: "3/4 players · Next Jan 8",
   };
+
+  it("warns when a GM shares the private dashboard without looking up the group", async () => {
+    const forwarded = upstreamAnswering(Response.json(preview));
+    const { env } = assetsServing(shell);
+    const response = await worker.fetch(new Request(`${app}/g/k57abc123?month=2027-01`), env);
+    const html = await response.text();
+    expect(html).toContain('<meta property="og:title" content="Private GM dashboard"');
+    expect(html).toContain(
+      '<meta property="og:description" content="For players, copy the player link from the group header."',
+    );
+    expect(html).not.toContain("k57abc123");
+    expect(forwarded).toEqual([]);
+  });
 
   it("serves the month preview in the first HTML and preserves the app", async () => {
     const forwarded = upstreamAnswering(Response.json(preview));
@@ -117,13 +130,16 @@ describe("Share Link previews", () => {
     expect(await response.text()).toBe(shell);
   });
 
-  it("keeps browser navigation on the static path", async () => {
-    const { response, requested } = await visit("/s/AbC9_-xZ12", {
-      headers: { "Sec-Fetch-Mode": "navigate" },
-    });
-    expect(await response.text()).toBe("<!doctype html>");
-    expect(requested).toEqual([`${app}/s/AbC9_-xZ12`]);
-  });
+  it.each(["/s/AbC9_-xZ12", "/g/k57abc123?month=2027-01"])(
+    "keeps browser navigation to %s on the static path",
+    async (path) => {
+      const { response, requested } = await visit(path, {
+        headers: { "Sec-Fetch-Mode": "navigate" },
+      });
+      expect(await response.text()).toBe("<!doctype html>");
+      expect(requested).toEqual([`${app}${path}`]);
+    },
+  );
 });
 
 describe("ingestTarget", () => {
