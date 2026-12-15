@@ -4,7 +4,7 @@ import { cn } from "../../../ui/cn";
 import { IconCheck, IconCopy, IconShare } from "../../../ui/icons";
 import { ShareLinkCard, useCopyLink } from "../../../ui/ShareLinkCard";
 import type { ShowToast } from "../useToast";
-import { hoverRow } from "../../../ui/interactive";
+import { hoverRow, pressable } from "../../../ui/interactive";
 import { Popover } from "./Popover";
 
 const iconButton = `inline-flex size-9 items-center justify-center rounded-full text-ink-2 hover:text-ink ${hoverRow}`;
@@ -63,6 +63,7 @@ export function HeaderShareLink({
           onClick={copyAndConfirm}
           className={cn(
             "inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs font-medium",
+            pressable,
             copied ? "bg-free text-white dark:text-paper" : "bg-accent-soft text-accent-strong",
           )}
         >
