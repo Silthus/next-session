@@ -40,7 +40,7 @@ export function ShareLinkCard({
       )}
     >
       <div className="flex items-center justify-between gap-3">
-        <Eyebrow className="text-accent-strong">Player link</Eyebrow>
+        <Eyebrow className="text-accent-strong">Group link</Eyebrow>
         {onRotate && (
           <button
             type="button"

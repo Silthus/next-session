@@ -48,7 +48,7 @@ export function HeaderShareLink({
           <Button
             size="sm"
             variant={copied ? "free" : "primary"}
-            aria-label={copied ? "Copied player link" : "Copy player link"}
+            aria-label={copied ? "Copied link" : "Copy link"}
             onClick={copyAndConfirm}
             className="ml-1 h-7 rounded-full"
           >
@@ -59,7 +59,6 @@ export function HeaderShareLink({
       ) : (
         <button
           type="button"
-          aria-label="Copy player link"
           onClick={copyAndConfirm}
           className={cn(
             "inline-flex h-9 items-center gap-1 rounded-full px-2 text-xs font-medium",
@@ -68,7 +67,7 @@ export function HeaderShareLink({
           )}
         >
           {copied ? <IconCheck /> : <IconCopy />}
-          Player link
+          Copy link
         </button>
       )}
       <Popover
@@ -79,7 +78,7 @@ export function HeaderShareLink({
           <button
             {...props}
             type="button"
-            aria-label="Share player link"
+            aria-label="Share link"
             className={cn(iconButton, wide && "size-7")}
           >
             <IconShare />

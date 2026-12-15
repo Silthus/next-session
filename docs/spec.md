@@ -11,7 +11,7 @@ Vocabulary: [CONTEXT.md](../CONTEXT.md). Hard-to-reverse decisions: [docs/adr/](
 Next Session is one Vite SPA plus one Convex backend.
 
 - A visitor clicks **Create your link** on `/` and holds a Share Link one click later, with no fields. That click creates an Anonymous GM, its first Group, and its Legal Acceptance in one transaction.
-- The GM opens the Group at `/g/<groupId>`: a heat-map month grid, the day panel, Best Nights, the Roster, Sessions, and the Share Link.
+- The GM sees the heat-map month grid, day panel, Best Nights, Roster and Sessions. The address bar and Copy link both give the Share Link.
 - Players open `/s/<shareToken>`, pick or type a name, and tap days, with no account. A Player who wants their Groups on every device creates an Account and keeps the Group; My groups (`/me`) then lists every Group they run or play in, with its upcoming Sessions (§12).
 - The GM can **Save** at any time with an email and a password. Signing in to an Account that already has Groups adds the new ones and replaces nothing.
 - Unsaved Groups expire after 30 days without activity.
@@ -367,9 +367,9 @@ Convex Auth's Google provider sits next to Password and Anonymous, always regist
 | Route | Search params | Screen | Guard |
 | --- | --- | --- | --- |
 | `/` | | Landing with Create your link; the link-created moment in place | A GM with Groups is redirected to the last visited Group (or the first). An Account without Groups of its own is redirected to `/me` |
-| `/g/$groupId` | `month` (YYYY-MM), `day` (YYYY-MM-DD) | GM group surface | Signed out → `/`. Missing or foreign id → the first Group, without an error boundary |
+| `/g/$groupId` | `month` (YYYY-MM), `day` (YYYY-MM-DD) | GM group surface. Once ownership is verified, the address bar shows the same Share Link as Copy link. The GM route and selected day stay in local browser history so Reload and Back preserve them. | Signed out → `/`. Missing or foreign id → the first Group, without an error boundary |
 | `/g/$groupId/settings` | | Time and place: "When and where you play", the Group's start time, length, time zone and location next to a preview of the calendar entry players get. Save returns to `/g/$groupId` with the toast "Time and place saved" | Signed out → `/`. Missing or foreign id → not found ("Nothing here") |
-| `/s/$shareToken` | `month` | Player join, then the player calendar; not-found for an unknown token | None. The Group's GM, signed in with an Account and not playing in the Group, opening the link is sent on to `/g/<groupId>` (replacing the history entry, keeping a valid `month`). A Group that becomes the Account's own while the page is open, as when an Anonymous GM keeps their own link, stays on the player view. A signed-in Account with a Claimed Player in the Group skips Join |
+| `/s/$shareToken` | `month` | Player join, then the player calendar; not-found for an unknown token | None. The Group's GM, signed in with an Account and not playing in the Group, opening the link sees the GM calendar (replacing the history entry and keeping the Share Link visible). A Group that becomes the Account's own while the page is open, as when an Anonymous GM keeps their own link, stays on the player view. A signed-in Account with a Claimed Player in the Group skips Join |
 | `/me` | | My groups (§12) | Not an Account → `/` |
 | `/terms`, `/privacy`, `/imprint` | | Legal pages | None |
 | `*` | | Not found ("Nothing here") | None |

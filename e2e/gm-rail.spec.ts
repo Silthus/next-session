@@ -3,6 +3,7 @@ import { api } from "../convex/_generated/api";
 import type { Answer } from "../shared/answers";
 import { addMonths, monthOf, todayUtc } from "../shared/dates";
 import {
+  calendarPath,
   openAsGm,
   password,
   seedPlayer,
@@ -61,21 +62,22 @@ test("the GM copies, rotates, and undoes the Share Link from the top bar", async
   await openAsGm(page, gm, `/g/${gm.groupId}`);
 
   const topBar = page.getByRole("banner");
-  const copyButton = topBar.getByRole("button", { name: "Copy player link" });
+  const copyButton = topBar.getByRole("button", { name: "Copy link" });
   await expect(topBar.getByText(`/s/${gm.shareToken}`)).toBeVisible();
   await copyButton.click();
-  await expect(topBar.getByRole("button", { name: "Copied player link" })).toHaveText("Copied");
+  await expect(topBar.getByRole("button", { name: "Copied link" })).toHaveText("Copied");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
     `/s/${gm.shareToken}`,
   );
 
-  await topBar.getByRole("button", { name: "Share player link" }).click();
+  await topBar.getByRole("button", { name: "Share link" }).click();
   await topBar.getByRole("button", { name: "Rotate" }).focus();
   await page.keyboard.press("Enter");
   const toast = toastRegion(page);
   await expect(toast).toContainText("Link rotated. Old links stopped working.");
   await expect.poll(() => shareTokenOf(gm.client, gm.groupId)).not.toBe(gm.shareToken);
   const rotated = await shareTokenOf(gm.client, gm.groupId);
+  await expect(page).toHaveURL(calendarPath(rotated));
   await expect(topBar.getByText(`/s/${rotated}`).first()).toBeVisible();
   await expect(topBar.getByRole("button", { name: "Rotate" })).toBeFocused();
 
@@ -84,7 +86,21 @@ test("the GM copies, rotates, and undoes the Share Link from the top bar", async
   await expect(toast).toContainText("The old link works again.");
   await expect(page.locator("[data-month-heading]")).toBeFocused();
   await expect(topBar.getByText(`/s/${gm.shareToken}`)).toBeVisible();
-  await expect.poll(() => shareTokenOf(gm.client, gm.groupId)).toBe(gm.shareToken);
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
+});
+
+test("Back to a previous month uses the current link after rotation", async ({ page }) => {
+  const gm = await signInAnonymousGm();
+  await openAsGm(page, gm, `/g/${gm.groupId}`);
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
+  await page.getByRole("button", { name: "Next month" }).click();
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
+  await gm.client.mutation(api.groups.rotateShareToken, { groupId: gm.groupId });
+  const rotated = await shareTokenOf(gm.client, gm.groupId);
+  await expect(page).toHaveURL(calendarPath(rotated, nextMonth));
+  await page.goBack();
+  await expect(page).toHaveURL(calendarPath(rotated));
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
 });
 
 test("the GM shares the month they are looking at, and players open on it", async ({
@@ -98,11 +114,12 @@ test("the GM shares the month they are looking at, and players open on it", asyn
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
 
   const topBar = page.getByRole("banner");
-  await topBar.getByRole("button", { name: "Copy player link" }).click();
-  await expect(topBar.getByRole("button", { name: "Copied player link" })).toHaveText("Copied");
+  await topBar.getByRole("button", { name: "Copy link" }).click();
+  await expect(topBar.getByRole("button", { name: "Copied link" })).toHaveText("Copied");
   const copied = await page.evaluate(() => navigator.clipboard.readText());
+  await expect(page).toHaveURL(copied);
   expect(copied).toBe(`${new URL(page.url()).origin}/s/${gm.shareToken}?month=${nextMonth}`);
-  await topBar.getByRole("button", { name: "Share player link" }).click();
+  await topBar.getByRole("button", { name: "Share link" }).click();
   await expect(topBar.getByRole("link", { name: "Share via WhatsApp" })).toHaveAttribute(
     "href",
     `https://wa.me/?text=${encodeURIComponent(`Help me find our next game night. Tap the days you can play, it takes 30 seconds: ${copied}`)}`,
@@ -124,7 +141,7 @@ test("the newest action owns the only toast", async ({ page }) => {
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
   const toast = toastRegion(page);
 
-  await page.getByRole("button", { name: "Share player link" }).click();
+  await page.getByRole("button", { name: "Share link" }).click();
   await page.getByRole("button", { name: "Rotate" }).click();
   await expect(toast).toContainText("Link rotated.");
   await page.getByRole("button", { name: /, \w+ 5: / }).click();
@@ -221,7 +238,7 @@ test("Best Nights and Sessions open their day", async ({ page }) => {
     /^2.*1 of 3 free, 1 maybe/,
   ]);
   await bestNights.getByRole("button", { name: /Everyone is free/ }).click();
-  await expect(page).toHaveURL(new RegExp(`day=${night(5)}`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
   const dayPanel = page.getByRole("region", { name: /, \w+ 5$/ });
   await dayPanel.getByRole("button", { name: "Schedule session" }).click();
 
@@ -231,7 +248,7 @@ test("Best Nights and Sessions open their day", async ({ page }) => {
   await expect.poll(() => sessionDates(gm)).toEqual([night(5)]);
   await page.goto(`/g/${gm.groupId}`);
   await sessions.getByRole("button", { name: /5/ }).click();
-  await expect(page).toHaveURL(new RegExp(`month=${nextMonth}&day=${night(5)}`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
   await expect(page.getByRole("region", { name: /, \w+ 5$/ })).toBeVisible();
 });
 
@@ -240,6 +257,7 @@ test("the switcher opens, makes, renames and deletes Groups, and the landing ret
 }) => {
   const gm = await signInAnonymousGm();
   const otherId = await gm.client.mutation(api.groups.create, {});
+  const otherToken = await shareTokenOf(gm.client, otherId);
   await gm.client.mutation(api.groups.rename, { groupId: otherId, name: "Poker night" });
   await seedPlayer(gm, "Ana");
   await openAsGm(page, gm, `/g/${gm.groupId}`);
@@ -250,11 +268,11 @@ test("the switcher opens, makes, renames and deletes Groups, and the landing ret
     "Poker night0",
   ]);
   await page.getByRole("link", { name: "Poker night, 0 players" }).click();
-  await expect(page).toHaveURL(new RegExp(`/g/${otherId}$`));
+  await expect(page).toHaveURL(calendarPath(otherToken));
   await expect(switcher(page, "Poker night")).toBeVisible();
 
   await page.goto("/");
-  await expect(page).toHaveURL(new RegExp(`/g/${otherId}$`));
+  await expect(page).toHaveURL(calendarPath(otherToken));
 
   await switcher(page, "Poker night").click();
   await page.getByRole("button", { name: "Rename group" }).click();
@@ -265,8 +283,10 @@ test("the switcher opens, makes, renames and deletes Groups, and the landing ret
   await switcher(page, "Thursday Crew").click();
   await page.getByRole("button", { name: "New group" }).click();
   await expect(switcher(page, "My group")).toBeVisible();
-  await expect(page).not.toHaveURL(new RegExp(`/g/(${otherId}|${gm.groupId})$`));
-  expect(await gm.client.query(api.groups.mine, {})).toHaveLength(3);
+  const groups = await gm.client.query(api.groups.mine, {});
+  expect(groups).toHaveLength(3);
+  const created = groups.find(({ id }) => id !== gm.groupId && id !== otherId)!;
+  await expect(page).toHaveURL(calendarPath(await shareTokenOf(gm.client, created.id)));
 
   await switcher(page, "My group").click();
   await page.getByRole("button", { name: "Delete group" }).click();
@@ -274,10 +294,10 @@ test("the switcher opens, makes, renames and deletes Groups, and the landing ret
     "the player link stops working.",
   );
   await page.getByRole("button", { name: "Delete My group" }).click();
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}$`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
   await expect.poll(async () => (await gm.client.query(api.groups.mine, {})).length).toBe(2);
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/g/${otherId}$`));
+  await expect(page).toHaveURL(calendarPath(otherToken));
   await expect(switcher(page, "Thursday Crew")).toBeVisible();
 });
 
@@ -323,13 +343,13 @@ test("on a phone the calendar starts under the top bar, the link one tap away", 
   expect(calendarBox!.y - (headerBox!.y + headerBox!.height)).toBeLessThanOrEqual(16);
   await expect(page.getByText(`/s/${gm.shareToken}`)).toBeHidden();
 
-  await page.getByRole("button", { name: "Copy player link" }).click();
+  await page.getByRole("button", { name: "Copy link" }).click();
   await expect(toastRegion(page)).toContainText("Link copied. Send it to your players.");
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     `${new URL(page.url()).origin}/s/${gm.shareToken}?month=${nextMonth}`,
   );
 
-  await page.getByRole("button", { name: "Share player link" }).click();
+  await page.getByRole("button", { name: "Share link" }).click();
   await expect(page.getByText(`/s/${gm.shareToken}`)).toBeVisible();
   await expect(page.getByRole("link", { name: "Share via WhatsApp" })).toBeVisible();
   await page.getByRole("button", { name: "Rotate" }).click();
@@ -344,7 +364,7 @@ test("on a phone the rail sits under the calendar behind a segmented control", a
   await seedCrew(gm);
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
 
-  await expect(page.getByRole("button", { name: "Copy player link" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy link" })).toBeVisible();
   const tabs = page.getByRole("tablist", { name: "Group overview" });
   await expect(tabs.getByRole("tab", { selected: true })).toHaveText("Best nights");
   await expect(page.getByRole("region", { name: "Best nights" })).toBeVisible();
@@ -503,7 +523,7 @@ test("an Anonymous GM saves into an Account from the header, stays on the Group,
   await expect(page.locator("[data-region-before-save]")).toHaveText(
     "Saved. Open it anywhere with your account.",
   );
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}\\?`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
   await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
   await expect(page.locator("[data-month-heading]")).toBeFocused();
   await expect(page.getByText(`/s/${gm.shareToken}`)).toBeVisible();
@@ -512,11 +532,14 @@ test("an Anonymous GM saves into an Account from the header, stays on the Group,
     .poll(async () => (await account.client.query(api.groups.mine, {})).map((group) => group.id))
     .toContain(gm.groupId);
 
-  await page.goto(`/s/${gm.shareToken}?month=${nextMonth}`);
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}\\?month=${nextMonth}$`));
+  await page.goto("/terms");
+  await page.goto(calendarPath(gm.shareToken, nextMonth));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken, nextMonth));
   await expect(page.getByText(`/s/${gm.shareToken}`)).toBeVisible();
   await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}\\?month=${nextMonth}&day=`));
+  await expect(page).toHaveURL("/terms");
+  await page.goBack();
+  await expect(dayPanel).toBeVisible();
 });
 
 test("deleting the last Group of an Anonymous GM returns to the landing", async ({ page }) => {
@@ -576,7 +599,7 @@ test.describe("screenshots", () => {
           await page.keyboard.press("Escape");
         }
 
-        await page.getByRole("button", { name: "Share player link" }).click();
+        await page.getByRole("button", { name: "Share link" }).click();
         await page.getByRole("button", { name: "Rotate" }).click();
         await expect(toastRegion(page)).toContainText("Link rotated.");
         await shot("rotate-undo", false);

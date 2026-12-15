@@ -4,6 +4,7 @@ import { addMonths, monthOf, todayUtc } from "../shared/dates";
 import {
   failRequest,
   interceptSync,
+  calendarPath,
   openAsGm,
   seedPlayer,
   serverError,
@@ -46,7 +47,7 @@ test("the GM sets the Group's time and place, schedules a night, and the player 
   await page.getByLabel("Where").fill("Max's place");
   await page.getByRole("button", { name: "Save" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/g/${gm.groupId}$`));
+  await expect(page).toHaveURL(calendarPath(gm.shareToken));
   await expect(toastRegion(page)).toContainText("Time and place saved");
   await expect(
     sessionsCard(page).getByRole("button", {

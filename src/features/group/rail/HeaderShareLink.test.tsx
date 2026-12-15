@@ -21,8 +21,8 @@ describe("HeaderShareLink", () => {
     const showToast = vi.fn();
     render(<HeaderShareLink url={url} onRotate={vi.fn()} showToast={showToast} />);
 
-    const copyButton = screen.getByRole("button", { name: "Copy player link" });
-    expect(copyButton.textContent).toBe("Player link");
+    const copyButton = screen.getByRole("button", { name: "Copy link" });
+    expect(copyButton.textContent).toBe("Copy link");
     await userEvent.click(copyButton);
 
     expect(writeText).toHaveBeenCalledWith(url);
@@ -35,7 +35,7 @@ describe("HeaderShareLink", () => {
     const showToast = vi.fn();
     render(<HeaderShareLink url={url} onRotate={vi.fn()} showToast={showToast} />);
 
-    await userEvent.click(screen.getByRole("button", { name: "Copy player link" }));
+    await userEvent.click(screen.getByRole("button", { name: "Copy link" }));
 
     expect(showToast).toHaveBeenCalledExactlyOnceWith(
       "Copying didn't work. Open Share and long-press the link.",
@@ -48,7 +48,7 @@ describe("HeaderShareLink", () => {
     render(<HeaderShareLink url={url} onRotate={onRotate} showToast={vi.fn()} />);
     expect(screen.queryByText("next-session.link/s/k3Qx9Lm2aB")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Share player link" }));
+    await userEvent.click(screen.getByRole("button", { name: "Share link" }));
 
     expect(screen.getByText("next-session.link/s/k3Qx9Lm2aB")).toBeTruthy();
     for (const name of ["Share via WhatsApp", "Share via Telegram", "Share via Mail"]) {
@@ -63,12 +63,12 @@ describe("HeaderShareLink", () => {
     stubClipboard(() => Promise.resolve());
     render(<HeaderShareLink url={url} wide onRotate={vi.fn()} showToast={vi.fn()} />);
     expect(screen.getByText("next-session.link/s/k3Qx9Lm2aB")).toBeTruthy();
-    const copyButton = screen.getByRole("button", { name: "Copy player link" });
+    const copyButton = screen.getByRole("button", { name: "Copy link" });
     expect(copyButton.textContent).toBe("Copy");
 
     await userEvent.click(copyButton);
 
     expect(copyButton.textContent).toBe("Copied");
-    expect(screen.getByRole("button", { name: "Copied player link" })).toBe(copyButton);
+    expect(screen.getByRole("button", { name: "Copied link" })).toBe(copyButton);
   });
 });

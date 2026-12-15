@@ -8,7 +8,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { addMonths, monthOf, todayUtc, type IsoDate } from "../shared/dates";
-import { toastRegion } from "./helpers";
+import { calendarPath, toastRegion } from "./helpers";
 
 const lonirUrl = "https://little-spaniel-709.convex.site";
 const legacyShareLink = "/s/AAAAAAAA";
@@ -48,7 +48,7 @@ test.afterEach(async () => {
 
 async function deleteGroup(gm: Page, groupPath: string) {
   await gm.goto(groupPath);
-  await expect(topBar(gm).getByRole("button", { name: "Copy player link" })).toBeVisible();
+  await expect(topBar(gm).getByRole("button", { name: "Copy link" })).toBeVisible();
   await gm.getByRole("heading", { level: 1 }).getByRole("button").click();
   await gm.getByRole("button", { name: "Delete group" }).click();
   await gm
@@ -135,8 +135,8 @@ test("a GM and a Player schedule a Session on the deployed app", async ({
 
   await test.step("2. The GM opens the Group and renames it", async () => {
     await gm.getByRole("link", { name: "Open your group →" }).click();
-    await expect(gm).toHaveURL(groupPath);
-    await expect(topBar(gm).locator("code")).toHaveText(shareLinkShown);
+    await expect(gm).toHaveURL(calendarPath(shareLinkShown.split("/s/")[1]!));
+    await expect(topBar(gm).locator("code")).toContainText(shareLinkShown);
     await gm.getByRole("heading", { level: 1 }).getByRole("button", { name: "My group" }).click();
     await gm.getByRole("button", { name: "Rename group" }).click();
     await gm.getByRole("textbox", { name: "Group name" }).fill(groupName);
@@ -201,9 +201,9 @@ test("a GM and a Player schedule a Session on the deployed app", async ({
     await elsewhere.goto("/");
     await elsewhere.getByRole("button", { name: "Log in" }).click();
     await submitCredentials(elsewhere, "Log in", "Log in");
-    await expect(elsewhere).toHaveURL(groupPath);
+    await expect(elsewhere).toHaveURL(calendarPath(shareLinkShown.split("/s/")[1]!));
     await expect(switcher(elsewhere)).toBeVisible();
-    await expect(topBar(elsewhere).locator("code")).toHaveText(shareLinkShown);
+    await expect(topBar(elsewhere).locator("code")).toContainText(shareLinkShown);
     await shoot(elsewhere, testInfo, "5-logged-in-elsewhere");
     await elsewhereContext.close();
   });
