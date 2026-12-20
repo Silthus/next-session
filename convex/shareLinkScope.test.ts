@@ -44,6 +44,20 @@ const readsAsMissing =
   };
 
 const shareTokenCalls: Record<string, ForeignCall> = {
+  "player.groupAvailability": readsAsMissing(
+    ({ shareToken, foreignPlayerId }) =>
+      t.query(api.player.groupAvailability, {
+        shareToken,
+        playerId: foreignPlayerId,
+        month: BOOKABLE_MONTH,
+      }),
+    ({ rotatedAwayShareToken, ownPlayerId }) =>
+      t.query(api.player.groupAvailability, {
+        shareToken: rotatedAwayShareToken,
+        playerId: ownPlayerId,
+        month: BOOKABLE_MONTH,
+      }),
+  ),
   "player.group": readsAsMissing(({ rotatedAwayShareToken }) =>
     t.query(api.player.group, { shareToken: rotatedAwayShareToken }),
   ),
@@ -101,6 +115,22 @@ const shareTokenCalls: Record<string, ForeignCall> = {
         playerId: ownPlayerId,
         date: BOOKABLE_DATE,
         answer: "busy",
+      }),
+  ),
+  "player.clearMonth": refusedAsMissing(
+    ({ shareToken, foreignPlayerId }) =>
+      t.mutation(api.player.clearMonth, {
+        shareToken,
+        playerId: foreignPlayerId,
+        month: BOOKABLE_MONTH,
+        action: { resetShared: false },
+      }),
+    ({ rotatedAwayShareToken, ownPlayerId }) =>
+      t.mutation(api.player.clearMonth, {
+        shareToken: rotatedAwayShareToken,
+        playerId: ownPlayerId,
+        month: BOOKABLE_MONTH,
+        action: { resetShared: false },
       }),
   ),
   "player.fillRest": refusedAsMissing(

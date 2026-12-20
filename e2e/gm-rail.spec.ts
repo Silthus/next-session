@@ -205,6 +205,24 @@ test("the open night floats beside its cell and closes on a click elsewhere", as
   await expect(page).not.toHaveURL(/day=/);
 });
 
+test("the GM can reset one player's month from the roster", async ({ page }) => {
+  const gm = await signInAnonymousGm();
+  await seedCrew(gm);
+  await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
+  const players = playersCard(page);
+  await players.getByRole("button", { name: "More for Ana" }).click();
+  await players.getByRole("button", { name: "Reset month" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: new RegExp(`Reset ${monthName(nextMonth)} .* for Ana`),
+  });
+  await dialog.getByRole("button", { name: "Reset month" }).click();
+  await expect(page.locator(`[data-date="${night(5)}"]`)).toHaveAccessibleName(
+    /2 free, 0 maybe, 0 busy, 1 not answered/,
+  );
+  await expect(players.getByRole("listitem").filter({ hasText: "Ana" })).toContainText("0/");
+  await expect(players.getByRole("listitem").filter({ hasText: "Ben" })).toContainText("3/");
+});
+
 test("the GM adds, renames, and removes Players", async ({ page }) => {
   const gm = await signInAnonymousGm();
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);

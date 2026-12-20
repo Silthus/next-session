@@ -77,11 +77,6 @@ function tile(page: Page, date: IsoDate) {
 }
 
 async function answerAs(page: Page, group: SeededGroup, name: string) {
-  await answerAsBeforeTheOthersIntro(page, group, name);
-  await page.addInitScript(() => localStorage.setItem("next-session.othersIntroSeen", "1"));
-}
-
-async function answerAsBeforeTheOthersIntro(page: Page, group: SeededGroup, name: string) {
   await rememberPlayerWithoutHint(page, group, name);
   await markHintSeen(page, group);
 }
@@ -334,28 +329,70 @@ test.describe("the player surface", () => {
     expect(await savedAnswers(group, "Ana", beyondWindow)).toEqual({});
   });
 
-  test("a player sees on each night who else can play, and can switch it off", async ({ page }) => {
-    const group = await seedGroup();
-    const night = currentDates().bookableDays.at(-1)!;
-    await answerFor(group, "Ben", night, "free");
-    await answerFor(group, "Chiara", night, "maybe");
-    await answerAsBeforeTheOthersIntro(page, group, "Ana");
-
+  test("the group view shows named answers without changing my night or managing the group", async ({
+    page,
+  }) => {
+    const group = await seedGroup(["Ana", "Ben", "Chiara", "Dev"]);
+    const { today, month } = currentDates();
+    await answerFor(group, "Ben", today, "free");
+    await answerFor(group, "Chiara", today, "maybe");
+    await answerFor(group, "Dev", today, "busy");
+    await answerAs(page, group, "Ana");
+    await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(group.link);
-    const intro = page.getByRole("dialog", { name: "New: see who else can play" });
-    await expect(intro).toBeVisible();
-    await expect(tile(page, night)).toHaveAccessibleName(
-      `${dayLabel(night)}: Not set, others: 1 free, 1 maybe`,
+    await page.getByRole("button", { name: "Group view" }).click();
+    await expect(tile(page, today)).toHaveAccessibleName(
+      `${dayLabel(today)}: 1 free, 1 maybe, 1 busy, 1 not answered`,
     );
-    await intro.getByRole("button", { name: "Got it" }).click();
-    await expect(intro).toBeHidden();
+    await expect(tile(page, today).locator("[data-bar]")).toHaveCount(4);
+    await tile(page, today).click();
+    const detail = page.getByRole("dialog", { name: dayLabel(today) });
+    await expect(detail.getByRole("listitem")).toHaveText([
+      /BenFree/,
+      /ChiaraMaybe/,
+      /DevBusy/,
+      /AnaNo answer/,
+    ]);
+    await expect(page.getByRole("button", { name: /Schedule|Edit|Mark the other/ })).toHaveCount(0);
+    await detail.getByRole("button", { name: "Close" }).click();
+    await page.getByRole("tab", { name: "Players" }).click();
+    await expect(page.getByRole("button", { name: /More for|Add player|Reset month/ })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: "My availability" }).click();
+    await expect(tile(page, today)).toHaveAccessibleName(`${dayLabel(today)}: Not set`);
+    expect(await savedAnswers(group, "Ana", month)).toEqual({});
+    await tile(page, today).click();
+    await page.getByRole("button", { name: "Group view" }).click();
+    await expect(tile(page, today)).toHaveAccessibleName(
+      `${dayLabel(today)}: 2 free, 1 maybe, 1 busy`,
+    );
+  });
 
-    await page.getByRole("switch", { name: "Show others" }).click();
-    await expect(tile(page, night)).toHaveAccessibleName(`${dayLabel(night)}: Not set`);
-    await page.reload();
-    await expect(page.getByRole("switch", { name: "Show others" })).not.toBeChecked();
-    await expect(tile(page, night)).toHaveAccessibleName(`${dayLabel(night)}: Not set`);
-    await expect(intro).toBeHidden();
+  test("undo a bulk fill, then confirm a reset for just my month", async ({ page }) => {
+    const group = await seedGroup();
+    const month = addMonths(currentDates().month, 1);
+    const first = `${month}-01`;
+    const second = `${month}-02`;
+    await answerFor(group, "Ben", first, "busy");
+    await answerAs(page, group, "Ana");
+    await page.goto(`${group.link}?month=${month}`);
+    await page.getByRole("button", { name: /Mark the other/ }).click();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(tile(page, first)).toHaveAccessibleName(`${dayLabel(first)}: Not set`);
+    await tile(page, first).click();
+    await page.getByRole("button", { name: /Mark the other/ }).click();
+    await expect(tile(page, second)).toHaveAccessibleName(`${dayLabel(second)}: Busy`);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect.poll(() => savedAnswers(group, "Ana", month)).toEqual({ [first]: "free" });
+    await page.getByRole("button", { name: "Reset month" }).click();
+    const dialog = page.getByRole("dialog", { name: /Reset .* for Ana/ });
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(tile(page, first)).toHaveAccessibleName(`${dayLabel(first)}: Free`);
+    await page.getByRole("button", { name: "Reset month" }).click();
+    await dialog.getByRole("button", { name: "Reset month" }).click();
+    await expect.poll(() => savedAnswers(group, "Ana", month)).toEqual({});
+    expect(await savedAnswers(group, "Ben", month)).toEqual({ [first]: "busy" });
   });
 
   test("a listed player answers with one tap and can switch with Not you?", async ({ page }) => {
@@ -621,11 +658,30 @@ test.describe("player surface screenshots", () => {
       if (index % 2 === 0) await answerFor(group, "Chiara", date, index % 4 ? "free" : "maybe");
       if (index % 5 === 0) await answerFor(group, "Dev", date, "maybe");
     }
-    await answerAsBeforeTheOthersIntro(page, group, "Ana");
+    await answerAs(page, group, "Ana");
 
     await captureEveryVariant(page, group.link, async (shot) => {
-      await expect(page.getByRole("dialog", { name: "New: see who else can play" })).toBeVisible();
-      await shot("others");
+      await page.getByRole("button", { name: "Group view" }).click();
+      await expect(tile(page, days[0]!)).toBeVisible();
+      await shot("group-view");
+      await tile(page, days[0]!).click();
+      await expect(page.getByRole("dialog", { name: dayLabel(days[0]!) })).toBeVisible();
+      await shot("group-day");
+      await page
+        .getByRole("dialog", { name: dayLabel(days[0]!) })
+        .getByRole("button", { name: "Close" })
+        .click();
+      await page.getByRole("button", { name: "My availability" }).click();
+      await page.getByRole("button", { name: "Next month" }).click();
+      await page.getByRole("button", { name: /Mark the other/ }).click();
+      await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+      await shot("undo-fill");
+      await page.getByRole("button", { name: "Reset month" }).click();
+      await expect(page.getByRole("dialog", { name: /Reset .* for Ana/ })).toBeVisible();
+      await shot("reset-month");
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await page.getByRole("button", { name: "Undo" }).click();
+      await expect(page.getByRole("button", { name: /Mark the other/ })).toBeVisible();
     });
   });
 

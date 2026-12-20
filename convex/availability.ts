@@ -82,24 +82,47 @@ export async function fillRest(
   player: Doc<"players">,
   month: IsoMonth,
   today: IsoDate,
-): Promise<void> {
+): Promise<string[]> {
   const span = monthSpan(month);
   const { userId } = player;
   if (userId !== undefined) await moveLeftoversIn(ctx, userId, span);
   const answered = await answersIn(ctx, player, span);
   const dates = fillRestDates(month, today, new Set(Object.keys(answered)));
+  const added: string[] = [];
   for (const date of dates) {
-    if (userId === undefined) {
-      await ctx.db.insert("answers", {
-        groupId: player.groupId,
-        playerId: player._id,
-        date,
-        answer: "busy",
-      });
-    } else {
-      await ctx.db.insert("accountAnswers", { userId, date, answer: "busy" });
-    }
+    const id =
+      userId === undefined
+        ? await ctx.db.insert("answers", {
+            groupId: player.groupId,
+            playerId: player._id,
+            date,
+            answer: "busy",
+          })
+        : await ctx.db.insert("accountAnswers", { userId, date, answer: "busy" });
+    added.push(id);
   }
+  return added;
+}
+
+export async function clearMonth(
+  ctx: MutationCtx,
+  player: Doc<"players">,
+  month: IsoMonth,
+  today: IsoDate,
+  undoFill?: string[],
+) {
+  const span = monthSpan(month);
+  if (today > span.first) span.first = today;
+  const added = undoFill && new Set(undoFill);
+  const matches = (row: { _id: string; answer: Answer }) =>
+    !added || (row.answer === "busy" && added.has(row._id));
+  if (player.userId === undefined) {
+    const rows = await playerRows(ctx, player._id, span);
+    return await deleteRows(ctx, rows.filter(matches));
+  }
+  await moveLeftoversIn(ctx, player.userId, span);
+  const rows = await accountRows(ctx, player.userId, span);
+  for (const row of rows.filter(matches)) await ctx.db.delete("accountAnswers", row._id);
 }
 
 export async function adoptOnClaim(

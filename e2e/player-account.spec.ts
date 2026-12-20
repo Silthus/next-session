@@ -557,7 +557,6 @@ test.describe("screenshots", () => {
         const page = await context.newPage();
         await page.addInitScript((groupId) => {
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-          localStorage.setItem("next-session.othersIntroSeen", "1");
         }, gm.groupId);
         return page;
       };
@@ -634,7 +633,6 @@ test.describe("screenshots", () => {
       (groupIds) => {
         for (const groupId of groupIds)
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-        localStorage.setItem("next-session.othersIntroSeen", "1");
       },
       groups.map(({ gm }) => gm.groupId),
     );
@@ -675,7 +673,6 @@ test.describe("screenshots", () => {
         const page = await context.newPage();
         await page.addInitScript((groupId) => {
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-          localStorage.setItem("next-session.othersIntroSeen", "1");
         }, gm.groupId);
         const shot = (name: string) =>
           page.screenshot({

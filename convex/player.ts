@@ -17,7 +17,13 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { answersOf, fillRest as fillRestOf, groupAnswersIn, setAnswer } from "./availability";
+import {
+  answersOf,
+  clearMonth as clearMonthOf,
+  fillRest as fillRestOf,
+  groupAnswersIn,
+  setAnswer,
+} from "./availability";
 import {
   currentAccount,
   findPlayerOnShareLink,
@@ -137,6 +143,22 @@ export const answers = query({
   },
 });
 
+export const groupAvailability = query({
+  args: { shareToken: v.string(), playerId: v.string(), month: v.string() },
+  returns: v.union(
+    v.array(v.object({ playerId: v.id("players"), date: v.string(), answer: answerValue })),
+    v.null(),
+  ),
+  handler: async (ctx, { shareToken, playerId, month }) => {
+    const player = await answerablePlayerOnShareLink(ctx, shareToken, playerId);
+    const now = today();
+    if (player === null || !isBookableMonth(month, now)) return null;
+    const roster = await rosterOf(ctx, player.groupId);
+    const answers = await groupAnswersIn(ctx, player.groupId, roster, month);
+    return answers.filter(({ date }) => date >= now);
+  },
+});
+
 const othersOnADay = v.object({ free: v.number(), maybe: v.number() });
 
 export const othersAnswers = query({
@@ -247,16 +269,47 @@ export const answer = mutation({
 
 export const fillRest = mutation({
   args: { shareToken: v.string(), playerId: v.id("players"), month: v.string() },
-  returns: answered,
+  returns: v.object({ ...answered.fields, added: v.array(v.string()) }),
   handler: async (ctx, { shareToken, playerId, month }) => {
     const { group, player } = await playerOnShareLink(ctx, shareToken, playerId);
     ensureAnswersAs(player, await currentAccount(ctx));
     if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
     await enforceAnswerRateLimits(ctx, group, player);
     const kept = await keepForAccountCaller(ctx, group, player);
-    await fillRestOf(ctx, kept ?? player, month, today());
+    const added = await fillRestOf(ctx, kept ?? player, month, today());
     await touchGroup(ctx, group);
-    return { keptNow: kept !== null };
+    return { keptNow: kept !== null, added };
+  },
+});
+
+export const clearMonth = mutation({
+  args: {
+    shareToken: v.string(),
+    playerId: v.id("players"),
+    month: v.string(),
+    action: v.union(
+      v.object({ undoFill: v.array(v.string()) }),
+      v.object({ resetShared: v.boolean() }),
+    ),
+  },
+  returns: v.null(),
+  handler: async (ctx, { shareToken, playerId, month, action }) => {
+    const { group, player } = await playerOnShareLink(ctx, shareToken, playerId);
+    ensureAnswersAs(player, await currentAccount(ctx));
+    if ("resetShared" in action && action.resetShared !== (player.userId !== undefined)) {
+      fail({ code: "PLAYER_LOCKED" });
+    }
+    if (!isBookableMonth(month, today())) fail({ code: "OUT_OF_WINDOW" });
+    await enforceAnswerRateLimits(ctx, group, player);
+    await clearMonthOf(
+      ctx,
+      player,
+      month,
+      today(),
+      "undoFill" in action ? action.undoFill : undefined,
+    );
+    await touchGroup(ctx, group);
+    return null;
   },
 });
 

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { ResetMonth } from "../calendar/ResetMonth";
 import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary";
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
@@ -13,6 +14,8 @@ import { EmptyLine, RailCard } from "./RailCard";
 type PlayersProps<Player extends PlayerRow> = {
   progress: readonly PlayerProgress<Player>[];
   addRequest?: number;
+  month?: string;
+  onReset?: (player: Player) => Promise<void>;
   onAdd: (name: string) => Promise<unknown>;
   onRename: (playerId: Player["_id"], name: string) => Promise<unknown>;
   onRemove: (playerId: Player["_id"]) => Promise<unknown>;
@@ -24,6 +27,8 @@ type AddForm = "closed" | "open" | "openedByGm";
 export function Players<Player extends PlayerRow>({
   progress,
   addRequest = 0,
+  month,
+  onReset,
   onAdd,
   onRename,
   onRemove,
@@ -82,6 +87,8 @@ export function Players<Player extends PlayerRow>({
             <PlayerItem
               key={entry.player._id}
               entry={entry}
+              month={month}
+              onReset={onReset && (() => onReset(entry.player))}
               onRename={(name) => onRename(entry.player._id, name)}
               onRemove={async () => {
                 await onRemove(entry.player._id);
@@ -120,15 +127,42 @@ function rosterStatus(progress: readonly PlayerProgress<PlayerRow>[]) {
   return `${String(done)} of ${String(progress.length)} answered every night`;
 }
 
+export function PlayerProgressList({
+  progress,
+}: {
+  progress: readonly PlayerProgress<PlayerRow>[];
+}) {
+  return (
+    <RailCard title={`Players · ${String(progress.length)}`} status={rosterStatus(progress)}>
+      <ul className="mt-3 flex max-h-[26.5rem] flex-col gap-3 overflow-y-auto">
+        {progress.map(({ player, answered, fillable }) => (
+          <li key={player._id} className="flex items-center gap-2.5">
+            <Avatar name={player.name} size="sm" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {player.name}
+              <AnswerTrack answered={answered} fillable={fillable} />
+            </span>
+            <AnswerProgress answered={answered} fillable={fillable} />
+          </li>
+        ))}
+      </ul>
+    </RailCard>
+  );
+}
+
 type Mode = "view" | "actions" | "renaming" | "confirmingRemove" | "confirmingUnlock";
 
 function PlayerItem({
   entry: { player, answered, fillable },
+  month,
+  onReset,
   onRename,
   onRemove,
   onRelease,
 }: {
   entry: PlayerProgress<PlayerRow>;
+  month?: string;
+  onReset?: () => Promise<void>;
   onRename: (name: string) => Promise<unknown>;
   onRemove: () => Promise<unknown>;
   onRelease: (claimedAt: number | undefined) => Promise<unknown>;
@@ -199,6 +233,7 @@ function PlayerItem({
     );
   }
   const showingActions = mode === "actions";
+  const canReset = !player.claimed && answered > 0 && month && onReset;
   return (
     <li
       onKeyDown={showingActions ? closeOnEscape : undefined}
@@ -227,12 +262,24 @@ function PlayerItem({
           id={actionsId}
           className={cn(
             "flex items-center gap-1",
-            player.claimed ? "order-last basis-full justify-end" : "shrink-0",
+            player.claimed || canReset ? "order-last basis-full justify-end flex-wrap" : "shrink-0",
           )}
         >
           <button type="button" className={rowActionClassName} onClick={() => setMode("renaming")}>
             Rename
           </button>
+          {canReset && (
+            <ResetMonth
+              key={month}
+              name={player.name}
+              month={month}
+              className={rowActionClassName}
+              onReset={async () => {
+                await onReset();
+                backToView();
+              }}
+            />
+          )}
           {player.claimed && (
             <button
               type="button"

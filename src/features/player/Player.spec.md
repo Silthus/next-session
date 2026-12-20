@@ -1,6 +1,6 @@
 # Player
 
-The player surface behind the Share Link: joining with a name, when and where the next Sessions are with **Add to calendar** for the Calendar download, answering days on the calendar, Fill Rest, and keeping the group on an Account.
+The player surface behind the Share Link: joining with a name, when and where the next Sessions are with **Add to calendar** for the Calendar download, answering days on My availability, checking named Answers in the read-only Group view, Fill Rest, Undo, resetting a month, and keeping the group on an Account.
 
 ## invariants
 - invites only when promised: The player page shows **Invite sent** and "Calendar invites go to" only when `player.group` says the caller gets calendar invites for this Group.

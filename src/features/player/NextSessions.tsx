@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import type { IsoDate } from "../../../shared/dates";
 import { track } from "../../lib/telemetry";
 import { timeRange } from "../../lib/timeAndPlace";
@@ -18,6 +18,7 @@ export function NextSessions({
   sessions,
   timeZone,
   today,
+  empty = null,
 }: {
   groupId: string;
   shareToken: string;
@@ -26,12 +27,13 @@ export function NextSessions({
   sessions: readonly PlayerSession[];
   timeZone: string;
   today: IsoDate;
+  empty?: ReactNode;
 }) {
   const headingId = useId();
   const upcoming = sessions
     .filter((session) => session.state === "scheduled" && session.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date));
-  if (upcoming.length === 0) return null;
+  if (upcoming.length === 0) return empty;
   return (
     <section
       aria-labelledby={headingId}
