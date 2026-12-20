@@ -216,7 +216,7 @@ The name and Roster checks that `roster` and `player` share (`validName`, `ensur
 The only module that reads or writes `answers` and `accountAnswers` ([shared availability](architecture/shared-availability.md)). Endpoints keep auth, rate limits, telemetry and view shaping, and call it for the rows. A Claimed Player's Answers are its Account's (invariant 11).
 
 - `answersOf(ctx, player, month) → Record<date, Answer>`: one Player's Answers in a month, for `player.answers`.
-- `groupAnswersIn(ctx, groupId, roster, month) → {playerId, date, answer}[]`: every Answer of a Group in a month, in date order, for `schedule.month` and `player.othersAnswers`, which pass the Roster they already loaded. One range over the Group's rows plus one range per Claimed Player: at most 100 Players with 31 rows each.
+- `groupAnswersIn(ctx, groupId, roster, month) → {playerId, date, answer}[]`: every Answer of a Group in a month, in date order, for `schedule.month`, `player.groupAvailability` and `player.othersAnswers`, which pass the Roster they already loaded. One range over the Group's rows plus one range per Claimed Player: at most 100 Players with 31 rows each.
 - `openDateCount(ctx, player, from, to) → number`: the dates in the range a Player has not answered, for `me.groups`.
 - `setAnswer(ctx, player, date, answer | null)`: upsert, or delete on `null`, for `player.answer`. For a Claimed Player it first moves that date's rows its Account's Claimed Players still hold from before the switch-over onto the Account, busy over maybe over free, then writes the Account's Answer, so no older row outvotes it.
 - `fillRest(ctx, player, month, today)`: writes `busy` to each unanswered bookable date of the month, for `player.fillRest`. For a Claimed Player it moves the month's leftover rows onto the Account first, so a date counts as answered when the Account answered it in any Group.
@@ -250,12 +250,14 @@ The only module that reads or writes `answers` and `accountAnswers` ([shared ava
 | | `updateDetails` | mutation | `{sessionId, startTime?, lengthMinutes?, location?}` → `null` | Each field is a value (the Session's own), `null` (follow the Group again) or absent (left alone). `OUT_OF_WINDOW` for a past date, `SESSION_CANCELLED` for a Cancelled Session, `INVALID_SETTINGS` on the same rules as `updateSettings`. Trims the location; an empty one means no place this night. Changes the Session through `updateSessionDetails` (§12.6) and touches the Group. A call that changes nothing is a no-op success. Rate limit `gmEdit` |
 | `player` | `group` | query | `{shareToken}` → `PlayerGroupView \| null` | groupId, name, Players (id, name), every Session of the Group as `{date, state}` with its effective `startTime`, `lengthMinutes` and `location`, Cancelled ones included (the client filters them by the Booking Window), the Group's `timeZone`, `claimedPlayerId`: the caller's Claimed Player in this Group, or `null`, and `opensAsGm`: whether the caller's Account runs this Group without a Claimed Player in it, which sends the Share Link on to `/g/<groupId>`. `null` renders the not-found page |
 | | `answers` | query | `{shareToken, playerId, month}` → `Record<date, Answer> \| null` | `null` for an unknown token, a foreign or removed Player, a Claimed Player of another Account ([ADR-0016](adr/0016-claimed-players-are-locked-and-share-one-availability.md)), or a malformed id or month |
-| | `othersAnswers` | query | `{shareToken, playerId, month}` → `{others, days: Record<date, {free, maybe}>} \| null` | For the others overlay: how many of the Group's other Players answered free and maybe on each date of the month, and `others`, how many other Players the Roster has. Dates where no other Player is free or maybe are absent. `null` as for `answers` |
+| | `groupAvailability` | query | `{shareToken, playerId, month}` → `{playerId, date, answer}[]` or `null` | Answers for the Group from today through the requested bookable month, limited to dates in that month. Same caller check as `answers`. No Account fields or profile pictures |
+| | `othersAnswers` | query | `{shareToken, playerId, month}` → `{others, days: Record<date, {free, maybe}>} \| null` | For older clients with the overlay, how many of the Group's other Players answered free and maybe on each date of the month, and `others`, how many other Players the Roster has. Dates where no other Player is free or maybe are absent. `null` as for `answers` |
 | | `join` | mutation | `{shareToken, name}` → `Id<"players">` | `NAME_TAKEN` carries the existing `playerId` so the UI can highlight the chip. Rate limit `joinGroup`. An Account caller claims the new Player (§12) |
 | | `claim` | mutation | `{shareToken, playerId}` → `null` | Account only. Moves the caller's claim in this Group to the Player. `PLAYER_CLAIMED` if another Account holds it. Rate limit `claimPlayer` |
 | | `release` | mutation | `{groupId}` → `null` | Account only. Clears the caller's claim in that Group, if any. Rate limit `claimPlayer` |
 | | `answer` | mutation | `{shareToken, playerId, date, answer: Answer \| null}` → `null` | Upsert, or delete on `null`. `PLAYER_LOCKED` for a Claimed Player of anyone but the caller (ADR-0016). Rate limit `answer`. Touches the Group |
-| | `fillRest` | mutation | `{shareToken, playerId, month}` → `null` | Writes `busy` to every unanswered bookable date of the month in one mutation. `PLAYER_LOCKED` as for `answer` |
+| | `fillRest` | mutation | `{shareToken, playerId, month}` → `{keptNow, added}` | Writes busy to each unanswered bookable date in the month. Returns the new row IDs for Undo. Same lock as `answer` |
+| | `clearMonth` | mutation | `{shareToken, playerId, month, action}` → `null` | Clears only bookable dates for this Player. Undo passes `{undoFill: added}` and only removes matching busy rows. Reset passes `{resetShared: boolean}` to confirm whether the Player shares availability. Same lock as `answer`. Never claims a Player |
 | `me` | `groups` | query | `{today}` → `MyGroups \| null` | Account only, `null` otherwise. The Groups the caller runs and the Groups where it has a Claimed Player, with the next five Sessions as of `today`, Cancelled ones included, as `{date, state}` with each one's effective `startTime`, `lengthMinutes` and `location`, and each Group's `timeZone` (§12) |
 | | `calendarFeed` | mutation | `{}` → `{url}` | Account only. Mints the Calendar feed token on the first call and returns the same URL after (§14.2). Rate limit `calendarFeed` on the mint only |
 | | `resetCalendarFeed` | mutation | `{}` → `{url}` | Account only. **Reset feed link**: replaces the token at once, with no Undo (§14.2). Rate limit `calendarFeed` |
@@ -274,7 +276,7 @@ Dropped from Lonir: workspace functions, `gmGetGroupRail` and `gmGetDateAvailabi
 
 | Caller | Can |
 | --- | --- |
-| Anyone | `player.group`, `player.answers`, `player.join`, `player.answer`, `player.fillRest` with a valid Share Token, within rate limits. `auth.signIn` with `anonymous` or a `password` sign-up (both rate limited), a `password` log in (Convex Auth's throttle), or `google` once its credentials are set (§5.7). `signInOptions.available` |
+| Anyone | `player.group`, `player.answers`, `player.groupAvailability`, `player.join`, `player.answer`, `player.fillRest`, `player.clearMonth` with a valid Share Token, within rate limits. `auth.signIn` with `anonymous` or a `password` sign-up (both rate limited), a `password` log in (Convex Auth's throttle), or `google` once its credentials are set (§5.7). `signInOptions.available` |
 | Anonymous GM or Account | Everything in `groups`, `schedule`, `roster`, `sessions` for Groups they own. Nothing on Groups they do not own: those look missing |
 | Anonymous GM only | `account.startSave` |
 | Account only | `account.finishSave`, `auth.signOut` from the UI (an Anonymous GM has no sign-out button, because signing out would lose the Group), `player.claim`, `player.release`, `me.groups` |
@@ -404,7 +406,7 @@ e2e/                    Playwright specs and helpers; walks/ holds the *.e2e.ts 
 docs/legal/             terms.md, privacy.md, imprint.md
 ```
 
-Storage keys: `next-session.players` (Player identity), `next-session.lastGroup`, `next-session.nudgeDismissedAt`, `next-session.playerHint.<groupId>`, `next-session.othersHidden` and `next-session.othersIntroSeen` (the others overlay), `next-session.pendingSave` and `next-session.pendingKeep` (sessionStorage). Convex Auth keeps its own tokens.
+Storage keys: `next-session.players` (Player identity), `next-session.lastGroup`, `next-session.nudgeDismissedAt`, `next-session.playerHint.<groupId>`, `next-session.pendingSave` and `next-session.pendingKeep` (sessionStorage). Convex Auth keeps its own tokens.
 
 ### 6.3 Decisions on DESIGN.md's open points
 
@@ -414,7 +416,8 @@ Storage keys: `next-session.players` (Player identity), `next-session.lastGroup`
 | Prefilled share message | "Help me find our next game night. Tap the days you can play, it takes 30 seconds: {url}" | GM-editable text |
 | Email code sign-in in v1 | No. The sheet asks for email and password. Google appears when Michael provides an OAuth client | Ship Resend OTP first |
 | Player first-visit hint | Non-modal popover on the first tile, per Group, dismissed by the first tap; the cycling tip stays | Cycling tip alone |
-| Others on the player calendar | On by default for a Player with others on the Roster: a thin bar at the foot of each open night fills green for the share of other Players free and orange for maybe. **Show others** under the grid turns it off, remembered per browser. A one-time callout under the switch introduces it, after the first-visit hint | Names per night, or off by default |
+| Others on the player calendar | **My availability** opens first. When the Roster has other Players, **Group view** shows the GM’s calendar, Best nights, progress and upcoming Sessions. Tapping a night shows each Player’s Answer. Only the GM manages the group and schedules Sessions | Overlay counts on editable dates |
+| Undo and reset | Undo the last bulk fill on the page. Confirm a month reset on My availability or, for an unclaimed Player, from the GM’s Players menu. Warn an Account that a reset applies across its Groups | Clear every busy Answer on Undo |
 | Rotate with Undo | Undo restores the previous token within 30 s (`undoRotateShareToken`); no confirm | Confirm dialog |
 | Best Nights across months | Per visible month | Across the Booking Window |
 | `?as=` on the player URL | Dropped; identity is local only | Keep it as a shareable "answer as" link |
@@ -738,7 +741,7 @@ export type BrowserEvent =
   | { name: "share_link_shared"; surface: "landing" | "rail" | "compact"; channel: "whatsapp" | "telegram" | "mail" | "native" }
   | { name: "fill_rest_used"; group_id: string } // once the nights are saved
   | { name: "answers_started"; group_id: string } // once per page load and Group, at the first saved tap or Fill the rest
-  | { name: "others_overlay_toggled"; group_id: string; shown: boolean } // the press on Show others, and where it leaves it
+  | { name: "group_view_toggled"; group_id: string; shown: boolean }
   | { name: "save_started" } // password or Google
   | { name: "sign_in_failed"; flow: "signUp" | "signIn"; code: string } // only the auth refusals: WEAK_PASSWORD, EMAIL_TAKEN, INVALID_CREDENTIALS, RATE_LIMITED
   | { name: "keep_group_started"; group_id: string; surface: "done_card" | "keep_card" | "keep_line" } // the tap on a keep button, and which one
@@ -761,7 +764,7 @@ The committed facts behind these steps (a link or Group created, a Player claime
 | --- | --- |
 | `share_link_copied`, `share_link_shared` | `ShareLinkCard` (`surface` is a prop: `landing` from the landing, else `compact` or `rail`). One event per Copy press with the final method; a native share counts once it resolves |
 | `answers_started`, `fill_rest_used` | `PlayerCalendar`, which takes `groupId` |
-| `others_overlay_toggled` | `useOthersOverlay` in `PlayerScreen` |
+| `group_view_toggled` | calendar view switch in `PlayerCalendar` |
 | `keep_group_started` | `KeepGroup` (`keep_card` from the Keep card, `keep_line` from the quiet line) and the Keep your sessions card (`done_card`) |
 | `calendar_downloaded` | `NextSessions` on the player page, one per press on **Add to calendar** |
 | `save_started` | `saveGroups` and `saveThroughGoogle` in `save.ts` |

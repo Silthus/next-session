@@ -9,16 +9,11 @@ import { codeMessage, errorMessage } from "../../lib/errors";
 import {
   forgetPlayer,
   hasSeenHint,
-  hasSeenOthersIntro,
   markHintSeen,
-  markOthersIntroSeen,
-  othersHidden,
   recallPlayer,
-  rememberOthersShown,
   rememberPlayer,
   type PlayerIdentity,
 } from "../../lib/storage";
-import { track } from "../../lib/telemetry";
 import { NotFoundScreen } from "../../ui/NotFoundScreen";
 import { Skeleton } from "../../ui/Skeleton";
 import { Button } from "../../ui/Button";
@@ -29,8 +24,7 @@ import { useGm } from "../account/useGm";
 import { HeaderAccount } from "../group/rail/HeaderAccount";
 import { Join } from "./Join";
 import { KeepGroup } from "./KeepGroup";
-import { PlayerCalendar, type OthersOverlay } from "./PlayerCalendar";
-import { isPastMonth } from "./playerMonth";
+import { PlayerCalendar } from "./PlayerCalendar";
 import { useTodayUtc } from "./useTodayUtc";
 
 type PlayerGroupView = NonNullable<FunctionReturnType<typeof api.player.group>>;
@@ -231,6 +225,7 @@ function PlayerGroup({
         />
       ) : (
         <PlayerAnswers
+          key={player._id}
           shareToken={shareToken}
           group={group}
           player={{ playerId: player._id, name: player.name }}
@@ -423,6 +418,7 @@ function PlayerAnswers({
   const today = useTodayUtc();
   const month = visiblePlayerMonth(requestedMonth, today);
   const { playerId } = player;
+  const shared = group.claimedPlayerId === playerId;
   const answers = useQuery(api.player.answers, { shareToken, playerId, month });
   const saveAnswer = useMutation(api.player.answer).withOptimisticUpdate((store, args) => {
     const query = { shareToken, playerId, month: monthOf(args.date) };
@@ -430,6 +426,22 @@ function PlayerAnswers({
     if (current)
       store.setQuery(api.player.answers, query, withAnswer(current, args.date, args.answer));
   });
+  const clearMonth = useMutation(api.player.clearMonth);
+  const [lastFill, setLastFill] = useState<{ month: IsoMonth; shared: boolean; added: string[] }>();
+  const [undoing, setUndoing] = useState(false);
+
+  async function undoFill(added: string[]) {
+    setUndoing(true);
+    try {
+      await clearMonth({ shareToken, playerId, month, action: { undoFill: added } });
+      setLastFill((current) => (current?.added === added ? undefined : current));
+    } catch (error) {
+      showToast(errorMessage(error, "clearMonth"));
+    } finally {
+      setUndoing(false);
+    }
+  }
+
   const fillRest = useMutation(api.player.fillRest).withOptimisticUpdate((store, args) => {
     const query = { shareToken, playerId, month: args.month };
     const current = store.getQuery(api.player.answers, query);
@@ -437,13 +449,6 @@ function PlayerAnswers({
       store.setQuery(api.player.answers, query, withRestBusy(current, args.month, today));
   });
   const [hintVisible, setHintVisible] = useState(() => !hasSeenHint(group.groupId));
-  const others = useOthersOverlay({
-    group,
-    shareToken,
-    playerId,
-    month,
-    pastMonth: isPastMonth(month, today),
-  });
 
   function dismissHint() {
     markHintSeen(group.groupId);
@@ -461,13 +466,22 @@ function PlayerAnswers({
   }
 
   if (answers === null) return <NotFoundScreen kind="link" />;
+  if (
+    lastFill &&
+    (lastFill.shared !== shared ||
+      (lastFill.month === month &&
+        answers &&
+        !Object.entries(answers).some(([date, answer]) => date >= today && answer === "busy")))
+  ) {
+    setLastFill(undefined);
+  }
 
   return (
     <PlayerCalendar
       groupId={group.groupId}
       groupName={group.name}
       shareToken={shareToken}
-      keptInMyGroups={group.claimedPlayerId === player.playerId}
+      keptInMyGroups={shared}
       inviteSent={group.calendarInvites === "on"}
       playerName={player.name}
       month={month}
@@ -480,13 +494,26 @@ function PlayerAnswers({
       onAnswer={(date, answer) => {
         if (hintVisible) dismissHint();
         const saving = saveAnswer({ shareToken, playerId, date, answer });
-        saving.then(saved, (error: unknown) => showToast(errorMessage(error, "answer")));
+        saving.then(
+          (result) => {
+            saved(result);
+            setLastFill((current) => (current?.month === month ? undefined : current));
+          },
+          (error: unknown) => showToast(errorMessage(error, "answer")),
+        );
         return saving;
       }}
       onFillRest={(fillMonth) => {
         if (hintVisible) dismissHint();
         const saving = fillRest({ shareToken, playerId, month: fillMonth });
-        saving.then(saved, (error: unknown) => showToast(errorMessage(error, "fillRest")));
+        saving.then(
+          ({ keptNow, added = [] }) => {
+            saved({ keptNow });
+            if (added.length > 0)
+              setLastFill({ month: fillMonth, shared: shared || keptNow, added });
+          },
+          (error: unknown) => showToast(errorMessage(error, "fillRest")),
+        );
         return saving;
       }}
       onMonthChange={onMonthChange}
@@ -494,50 +521,23 @@ function PlayerAnswers({
       keepGroup={keepGroup(answered === true)}
       keepSessions={keepSessions}
       accountControl={accountControl}
-      others={others}
+      undoFill={
+        lastFill?.month === month
+          ? { busy: undoing, run: () => void undoFill(lastFill.added) }
+          : undefined
+      }
+      onReset={async () => {
+        await clearMonth({
+          shareToken,
+          playerId,
+          month,
+          action: { resetShared: shared },
+        });
+        setLastFill((current) => (current?.month === month ? undefined : current));
+      }}
+      roster={group.players.length > 1 ? { players: group.players, playerId } : undefined}
     />
   );
-}
-
-function useOthersOverlay({
-  group,
-  shareToken,
-  playerId,
-  month,
-  pastMonth,
-}: {
-  group: PlayerGroupView;
-  shareToken: string;
-  playerId: Id<"players">;
-  month: IsoMonth;
-  pastMonth: boolean;
-}): OthersOverlay | undefined {
-  const hasOthers = group.players.length > 1;
-  const [shown, setShown] = useState(() => !othersHidden());
-  const [introSeen, setIntroSeen] = useState(hasSeenOthersIntro);
-  const answers = useQuery(
-    api.player.othersAnswers,
-    hasOthers && shown && !pastMonth ? { shareToken, playerId, month } : "skip",
-  );
-
-  function dismissIntro() {
-    markOthersIntroSeen();
-    setIntroSeen(true);
-  }
-
-  if (!hasOthers) return undefined;
-  return {
-    shown,
-    answers: answers ?? undefined,
-    introVisible: !introSeen,
-    onToggle: () => {
-      dismissIntro();
-      rememberOthersShown(!shown);
-      setShown(!shown);
-      track({ name: "others_overlay_toggled", group_id: group.groupId, shown: !shown });
-    },
-    onIntroDismiss: dismissIntro,
-  };
 }
 
 function OpenOwnGroup({

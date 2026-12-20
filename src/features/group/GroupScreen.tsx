@@ -362,6 +362,9 @@ function GroupSurface({
             <Players
               progress={summary.progress}
               addRequest={addPlayerRequests}
+              reset={
+                month === requestedMonth ? rail.resetForMonth(group.shareToken, month) : undefined
+              }
               onAdd={rail.addPlayer}
               onRename={rail.renamePlayer}
               onRemove={rail.removePlayer}

@@ -205,6 +205,42 @@ test("the open night floats beside its cell and closes on a click elsewhere", as
   await expect(page).not.toHaveURL(/day=/);
 });
 
+test("the GM can reset one player's month from the roster", async ({ page, browser }) => {
+  const gm = await signInAnonymousGm();
+  await seedCrew(gm);
+  const player = await browser.newPage();
+  await player.goto(`/s/${gm.shareToken}?month=${nextMonth}`);
+  await player.getByRole("button", { name: "Ana", exact: true }).click();
+  await player.getByRole("button", { name: /Mark the other/ }).click();
+  await expect(player.getByRole("button", { name: "Undo" })).toBeVisible();
+  await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
+  const players = playersCard(page);
+  await players.getByRole("button", { name: "More for Ana" }).click();
+  await players.getByRole("button", { name: "Reset month" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: new RegExp(`Reset ${monthName(nextMonth)} .* for Ana`),
+  });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await players.getByRole("button", { name: "Reset month" }).click();
+  await dialog.getByRole("button", { name: "Reset month" }).click();
+  await expect(page.locator(`[data-date="${night(5)}"]`)).toHaveAccessibleName(
+    /2 free, 0 maybe, 0 busy, 1 not answered/,
+  );
+  await expect(players.getByRole("listitem").filter({ hasText: "Ana" })).toContainText("0/");
+  await expect(players.getByRole("listitem").filter({ hasText: "Ben" })).toContainText("3/");
+  await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(player.getByRole("button", { name: "Reset month" })).toBeHidden();
+  await player
+    .getByRole("button", { name: /: Not set$/ })
+    .first()
+    .click();
+  await expect(player.getByRole("button", { name: "Reset month" })).toBeVisible();
+  await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
+  await player.close();
+});
+
 test("the GM adds, renames, and removes Players", async ({ page }) => {
   const gm = await signInAnonymousGm();
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);

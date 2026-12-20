@@ -106,9 +106,13 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(keepInvite(page)).toBeVisible();
     await page.getByRole("button", { name: "Next month" }).click();
     await expect(page.getByRole("region", { name: "Keep this group" })).toBeVisible();
-    await page.getByRole("button", { name: "Previous month" }).click();
+    await page.getByRole("button", { name: /Mark the other/ }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await keepByCreatingAccount(page, email);
     await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Reset month" })).toBeVisible();
+    await page.getByRole("button", { name: "Previous month" }).click();
   });
 
   await test.step("Remove keeps the Group out after another answer, and Undo restores the Account's Answers", async () => {
@@ -183,6 +187,35 @@ async function accountClaimingWithAnAnswer(gm: Gm, name: string) {
   });
   return account;
 }
+
+test("a player confirms that resetting shared availability clears both groups", async ({
+  page,
+}) => {
+  const first = await seedGroup("Thursday Crew");
+  const second = await seedGroup("Sunday Table");
+  const account = await accountClaimingWithAnAnswer(first.gm, "Dana");
+  const playerId = await account.client.mutation(api.player.join, {
+    shareToken: second.gm.shareToken,
+    name: "Dana",
+  });
+  const date = todayUtc(Date.now());
+  const otherAnswers = async () =>
+    (
+      await second.gm.client.query(api.schedule.month, {
+        groupId: second.gm.groupId,
+        month: monthOf(date),
+      })
+    )?.answers;
+  expect(await otherAnswers()).toEqual([{ playerId, date, answer: "free" }]);
+
+  await openAsGm(page, account, first.link);
+  await page.getByRole("button", { name: "Reset month" }).click();
+  const dialog = page.getByRole("dialog", { name: /Reset .* for Dana/ });
+  await expect(dialog).toContainText("every group where you play with this account");
+  await dialog.getByRole("button", { name: "Reset month" }).click();
+  await expect(todayTile(page)).toHaveAccessibleName(/: Not set$/);
+  expect(await otherAnswers()).toEqual([]);
+});
 
 async function logInFromTheSheet(page: Page, email: string) {
   const sheet = await fillAccount(page, email);
@@ -312,6 +345,7 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await roster.getByRole("button", { name: "More for Dana" }).click();
+    await expect(roster.getByRole("button", { name: "Reset month" })).toHaveCount(0);
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Keep locked" }).click();
     await page.reload();
@@ -557,7 +591,6 @@ test.describe("screenshots", () => {
         const page = await context.newPage();
         await page.addInitScript((groupId) => {
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-          localStorage.setItem("next-session.othersIntroSeen", "1");
         }, gm.groupId);
         return page;
       };
@@ -634,7 +667,6 @@ test.describe("screenshots", () => {
       (groupIds) => {
         for (const groupId of groupIds)
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-        localStorage.setItem("next-session.othersIntroSeen", "1");
       },
       groups.map(({ gm }) => gm.groupId),
     );
@@ -675,7 +707,6 @@ test.describe("screenshots", () => {
         const page = await context.newPage();
         await page.addInitScript((groupId) => {
           localStorage.setItem(`next-session.playerHint.${groupId}`, "1");
-          localStorage.setItem("next-session.othersIntroSeen", "1");
         }, gm.groupId);
         const shot = (name: string) =>
           page.screenshot({

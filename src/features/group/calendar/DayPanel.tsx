@@ -8,7 +8,7 @@ import { Card } from "../../../ui/Card";
 import { cn } from "../../../ui/cn";
 import { Dot } from "../../../ui/Dot";
 import { longDayLabel, relativeDay } from "./calendarDates";
-import type { CalendarDay, CalendarSession } from "./DayCell";
+import type { CalendarDay, CalendarSession, ScheduleDay } from "./DayCell";
 import { IconChevron, IconClock, IconClose, IconStar } from "../../../ui/icons";
 import { focusRing, hoverRow } from "../../../ui/interactive";
 import { timeRange } from "../../../lib/timeAndPlace";
@@ -36,7 +36,7 @@ export function DayPanel({
   onSaveDetails,
   className,
 }: {
-  day: CalendarDay;
+  day: ScheduleDay;
   playerCount: number;
   today: IsoDate;
   pending: boolean;
@@ -83,10 +83,7 @@ export function DayPanel({
           No players yet. They show up here once they open your link.
         </p>
       ) : (
-        <>
-          <Headline day={day} />
-          <PlayerAnswers day={day} />
-        </>
+        <DayAnswers day={day} />
       )}
       <div className="mt-5 flex flex-col gap-2">
         {day.bookable && !shownSession && (
@@ -181,6 +178,15 @@ function CalendarLine({
   );
 }
 
+export function DayAnswers({ day }: { day: CalendarDay }) {
+  return (
+    <>
+      <Headline day={day} />
+      <PlayerAnswers day={day} />
+    </>
+  );
+}
+
 function Headline({ day }: { day: CalendarDay }) {
   return (
     <p className="mt-0.5 text-sm text-ink-2">
@@ -228,7 +234,7 @@ function SessionAction({
   onSchedule,
   onCancel,
 }: {
-  day: CalendarDay;
+  day: ScheduleDay;
   pending: boolean;
   onSchedule: () => void;
   onCancel: (session: CalendarSession) => void;
@@ -257,7 +263,7 @@ function SessionAction({
   );
 }
 
-function readOnlyLine(day: CalendarDay) {
+function readOnlyLine(day: ScheduleDay) {
   if (day.cancelled) return "This night was cancelled. Past dates are read-only.";
   return "You played this night. Past dates are read-only.";
 }

@@ -14,7 +14,7 @@ export type AnswerRow<PlayerId extends string> = {
   date: IsoDate;
   answer: Answer;
 };
-export type SessionRow = { _id: string; date: IsoDate; state: SessionState };
+export type SessionRow = { date: IsoDate; state: SessionState };
 
 export type MonthSummaryInput<Player extends PlayerRow, Session extends SessionRow> = {
   month: IsoMonth;

@@ -22,7 +22,7 @@ export function GroupRail({
 }: {
   wide: boolean;
   rosterEmpty: boolean;
-  onAddPlayer: () => void;
+  onAddPlayer?: () => void;
   calendar: ReactNode;
   panels: RailPanels;
 }) {
@@ -60,7 +60,7 @@ function PhoneRail({
 }: {
   panels: RailPanels;
   firstTab: Tab;
-  onAddPlayer: () => void;
+  onAddPlayer?: () => void;
 }) {
   const [active, setActive] = useState(firstTab);
   const tabRefs = useRef(new Map<Tab, HTMLButtonElement>());
@@ -81,15 +81,17 @@ function PhoneRail({
 
   const addPlayer = () => {
     setActive("players");
-    onAddPlayer();
+    onAddPlayer?.();
   };
 
   return (
     <div className="flex flex-col gap-3">
-      <Button variant="soft" onClick={addPlayer} className="w-full">
-        <span aria-hidden="true">+</span>
-        Add player
-      </Button>
+      {onAddPlayer && (
+        <Button variant="soft" onClick={addPlayer} className="w-full">
+          <span aria-hidden="true">+</span>
+          Add player
+        </Button>
+      )}
       <div
         role="tablist"
         aria-label="Group overview"

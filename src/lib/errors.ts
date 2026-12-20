@@ -74,6 +74,11 @@ const byTopic = {
   calendarFeed: { RATE_LIMITED: "Too many new links this hour. Try again in an hour." },
   answer,
   fillRest: { ...answer, OUT_OF_WINDOW: "Those nights are locked now." },
+  clearMonth: {
+    RATE_LIMITED: "Slow down a moment.",
+    OUT_OF_WINDOW: "Those nights are locked now.",
+    PLAYER_LOCKED: "This player’s account status changed. Refresh the calendar and try again.",
+  },
 } satisfies Record<string, Copy>;
 
 export type ErrorTopic = keyof typeof byTopic;

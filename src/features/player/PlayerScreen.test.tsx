@@ -11,8 +11,7 @@ import { useState, useSyncExternalStore } from "react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Id } from "../../../convex/_generated/dataModel";
 import type { useGm } from "../account/useGm";
-import { markHintSeen, rememberPlayer } from "../../lib/storage";
-import { track } from "../../lib/telemetry";
+import { rememberPlayer } from "../../lib/storage";
 import { PlayerScreen } from "./PlayerScreen";
 
 const groupId = "group-one" as Id<"groups">;
@@ -40,7 +39,6 @@ const nightOn = (date: string) => ({
   lengthMinutes: 240,
 });
 const listeners = new Set<() => void>();
-const subscriptions: string[] = [];
 const answer = vi.fn();
 const release = vi.fn();
 const google = vi.fn();
@@ -65,7 +63,6 @@ vi.mock(import("../../lib/telemetry"), async (original) => ({
 vi.mock("convex/react", () => ({
   useQuery: (reference: FunctionReference<"query">, args: { month?: string } | "skip") => {
     const key = getFunctionName(reference) + (args === "skip" ? "" : (args.month ?? ""));
-    if (args !== "skip") subscriptions.push(key);
     return useSyncExternalStore(
       (listener) => {
         listeners.add(listener);
@@ -141,7 +138,6 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   for (const key of Object.keys(queries)) delete queries[key];
-  subscriptions.length = 0;
   queries["player:group"] = roster;
   queries["player:answers2026-10"] = {};
   queries["player:answers2026-11"] = {};
@@ -174,6 +170,15 @@ describe("PlayerScreen", () => {
 
     expect(screen.getByRole("button", { name: /^Wednesday, October 7:/ })).toBeTruthy();
     expect(openOwnGroup).not.toHaveBeenCalled();
+  });
+
+  it("accepts an older fill response without offering an Undo it can't perform", async () => {
+    noMutation.mockResolvedValue({ keptNow: false });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Mark the other/ }));
+    updateQuery("player:answers2026-10", wholeOctober);
+    expect(await screen.findByRole("button", { name: "Reset month" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("waits for the first answer to save before showing the visitor nudge", async () => {
@@ -418,101 +423,56 @@ describe("PlayerScreen", () => {
   });
 });
 
-describe("the others on the calendar", () => {
-  const friday = /^Friday, October 9:/;
-  const intro = { name: "New: see who else can play" };
-
-  beforeEach(() => {
-    queries["player:othersAnswers2026-10"] = {
-      others: 1,
-      days: { "2026-10-09": { free: 1, maybe: 0 } },
-    };
-  });
-
-  function reopenPage() {
-    cleanup();
+describe("the read-only group calendar", () => {
+  it("opens a night with named answers, then switches back to my own answers", async () => {
+    queries["player:groupAvailability2026-10"] = [
+      { playerId: "player-bo", date: "2026-10-09", answer: "busy" },
+    ];
     renderPage();
-  }
-
-  it("shows on each night how many others are free or maybe, on by default", async () => {
-    renderPage();
-
-    expect((await screen.findByRole("button", { name: friday })).getAttribute("aria-label")).toBe(
-      "Friday, October 9: Not set, others: 1 free, 0 maybe",
-    );
-    expect(screen.getByRole("switch", { name: "Show others" }).getAttribute("aria-checked")).toBe(
-      "true",
-    );
-  });
-
-  it("hides the others when switched off, and still hides them on the next visit", async () => {
-    renderPage();
-
-    await userEvent.click(await screen.findByRole("switch", { name: "Show others" }));
-    expect(screen.getByRole("button", { name: friday }).getAttribute("aria-label")).toBe(
-      "Friday, October 9: Not set",
-    );
-
-    reopenPage();
-    expect((await screen.findByRole("button", { name: friday })).getAttribute("aria-label")).toBe(
-      "Friday, October 9: Not set",
-    );
-    expect(screen.getByRole("switch", { name: "Show others" }).getAttribute("aria-checked")).toBe(
-      "false",
-    );
-  });
-
-  it("reports each flip of the switch with where it ends up", async () => {
-    vi.mocked(track).mockClear();
-    renderPage();
-    const toggle = await screen.findByRole("switch", { name: "Show others" });
-
-    await userEvent.click(toggle);
-    await userEvent.click(toggle);
-
-    expect(
-      vi.mocked(track).mock.calls.filter(([event]) => event.name === "others_overlay_toggled"),
-    ).toEqual([
-      [{ name: "others_overlay_toggled", group_id: groupId, shown: false }],
-      [{ name: "others_overlay_toggled", group_id: groupId, shown: true }],
-    ]);
-  });
-
-  it("introduces the others once, after the first-visit hint", async () => {
-    renderPage();
-    await screen.findByRole("button", { name: friday });
-    expect(screen.queryByRole("dialog", intro)).toBeNull();
-
-    markHintSeen(groupId);
-    reopenPage();
+    const groupView = await screen.findByRole("button", { name: "Group view" });
+    expect(screen.getByRole("button", { name: "Friday, October 9: Not set" })).toBeTruthy();
+    await userEvent.click(groupView);
     await userEvent.click(
-      within(await screen.findByRole("dialog", intro)).getByRole("button", { name: "Got it" }),
+      screen.getByRole("button", {
+        name: /Friday, October 9: 0 free, 0 maybe, 1 busy, 1 not answered/,
+      }),
     );
-    expect(screen.queryByRole("dialog", intro)).toBeNull();
-
-    reopenPage();
-    await screen.findByRole("button", { name: friday });
-    expect(screen.queryByRole("dialog", intro)).toBeNull();
+    const detail = within(screen.getByRole("dialog", { name: "Friday, October 9" }));
+    expect(detail.getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      "BOBoBusy",
+      "ANAnaNo answer",
+    ]);
+    expect(detail.queryByRole("button", { name: /Schedule|Cancel session|Edit/ })).toBeNull();
+    await userEvent.click(detail.getByRole("button", { name: "Close" }));
+    await userEvent.click(screen.getByRole("tab", { name: "Players" }));
+    expect(screen.getByRole("tabpanel", { name: "Players" }).textContent).toContain("Bo");
+    expect(screen.queryByRole("button", { name: /More for|Add player|Mark the other/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "My availability" }));
+    expect(screen.getByRole("button", { name: "Friday, October 9: Not set" })).toBeTruthy();
   });
 
-  it("asks the backend for no others on a past month, where the calendar shows none", async () => {
+  it("stays on My availability after browsing back to a past month", async () => {
+    queries["player:groupAvailability2026-10"] = [];
     queries["player:answers2026-09"] = {};
     renderPage();
-    await screen.findByRole("button", { name: friday });
-
+    await userEvent.click(await screen.findByRole("button", { name: "Group view" }));
     await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
-
     await screen.findByRole("heading", { name: "September 2026" });
-    expect(subscriptions).toContain("player:othersAnswers2026-10");
-    expect(subscriptions).not.toContain("player:othersAnswers2026-09");
+    await userEvent.click(screen.getByRole("button", { name: "Next month" }));
+    const mine = await screen.findByRole("button", { name: "My availability" });
+    expect(mine.getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("offers no switch to a Player alone on the Roster", async () => {
+  it("leaves group availability off for a solo player and for past months", async () => {
     queries["player:group"] = { ...roster, players: [roster.players[0]] };
+    queries["player:answers2026-09"] = {};
     renderPage();
-
-    await screen.findByRole("button", { name: friday });
-    expect(screen.queryByRole("switch", { name: "Show others" })).toBeNull();
+    await screen.findByRole("button", { name: /^Friday, October 9:/ });
+    expect(screen.queryByRole("button", { name: "Group view" })).toBeNull();
+    updateQuery("player:group", roster);
+    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    await screen.findByRole("heading", { name: "September 2026" });
+    expect(screen.queryByRole("button", { name: "Group view" })).toBeNull();
   });
 });
 

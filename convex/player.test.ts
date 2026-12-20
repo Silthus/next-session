@@ -504,6 +504,27 @@ describe("player.answers", () => {
   });
 });
 
+describe("player.groupAvailability", () => {
+  it("shows the roster's answers for upcoming dates without account details or history", async () => {
+    const { groupId, shareToken } = await sharedGroup();
+    const playerId = await seedPlayer(groupId, "Ada");
+    const bo = await seedPlayer(groupId, "Bo");
+    await seedAnswer(groupId, playerId, TODAY, "maybe");
+    await seedAnswer(groupId, bo, "2026-10-02", "free");
+    await seedAnswer(groupId, bo, "2026-10-09", "busy");
+    await seedAnswer(groupId, bo, "2026-11-01", "free");
+    const args = { shareToken, playerId, month: "2026-10" };
+
+    expect(await t.query(api.player.groupAvailability, args)).toEqual([
+      { playerId, date: TODAY, answer: "maybe" },
+      { playerId: bo, date: "2026-10-09", answer: "busy" },
+    ]);
+    for (const month of ["2026-09", "2027-01", "invalid"]) {
+      expect(await t.query(api.player.groupAvailability, { ...args, month })).toBeNull();
+    }
+  });
+});
+
 describe("player.othersAnswers", () => {
   it("counts the other Players free and maybe on each date of the month", async () => {
     const { groupId, shareToken } = await sharedGroup();
@@ -803,6 +824,81 @@ describe("player.answer", () => {
     });
 
     expect(await expiryOf(t, groupId)).toBe(NOW + 32 * DAY);
+  });
+});
+
+describe("player.clearMonth", () => {
+  it("undoes only the busy answers added by this fill, preserving later edits", async () => {
+    const { groupId, shareToken } = await sharedGroup();
+    const playerId = await seedPlayer(groupId, "Ada");
+    const args = { shareToken, playerId, month: "2026-10" };
+    await seedAnswer(groupId, playerId, TODAY, "busy");
+    await seedAnswer(groupId, playerId, "2026-10-04", "maybe");
+    const fill = await t.mutation(api.player.fillRest, args);
+    await t.mutation(api.player.answer, {
+      shareToken,
+      playerId,
+      date: "2026-10-05",
+      answer: "free",
+    });
+    await t.mutation(api.player.answer, { shareToken, playerId, date: "2026-10-06", answer: null });
+    await t.mutation(api.player.answer, {
+      shareToken,
+      playerId,
+      date: "2026-10-06",
+      answer: "busy",
+    });
+
+    await t.mutation(api.player.clearMonth, { ...args, action: { undoFill: fill.added } });
+    expect(await t.query(api.player.answers, args)).toEqual({
+      [TODAY]: "busy",
+      "2026-10-04": "maybe",
+      "2026-10-05": "free",
+      "2026-10-06": "busy",
+    });
+  });
+
+  it("lets the GM reset one unclaimed player without claiming them or clearing history", async () => {
+    const { groupId, shareToken, as } = await sharedGroup();
+    const playerId = await seedPlayer(groupId, "Ada");
+    const ben = await seedPlayer(groupId, "Ben");
+    const args = { shareToken, playerId, month: "2026-10" };
+    await seedAnswer(groupId, playerId, "2026-10-02", "free");
+    await seedAnswer(groupId, playerId, TODAY, "maybe");
+    await seedAnswer(groupId, ben, TODAY, "busy");
+    await seedAnswer(groupId, playerId, "2026-11-01", "free");
+
+    await as.mutation(api.player.clearMonth, { ...args, action: { resetShared: false } });
+    expect(await t.query(api.player.answers, args)).toEqual({ "2026-10-02": "free" });
+    expect(await t.query(api.player.answers, { ...args, playerId: ben })).toEqual({
+      [TODAY]: "busy",
+    });
+    expect(await t.query(api.player.answers, { ...args, month: "2026-11" })).toEqual({
+      "2026-11-01": "free",
+    });
+    for (const month of ["2026-09", "2027-01", "invalid"]) {
+      await expectErrorCode(
+        t.mutation(api.player.clearMonth, { ...args, month, action: { resetShared: false } }),
+        "OUT_OF_WINDOW",
+      );
+    }
+  });
+
+  it("requires explicit shared reset after a claim and supports undo on the account", async () => {
+    const { shareToken } = await sharedGroup();
+    const { as } = await signInAccount(t);
+    const playerId = await as.mutation(api.player.join, { shareToken, name: "Ada" });
+    const args = { shareToken, playerId, month: "2026-10" };
+    await as.mutation(api.player.answer, { shareToken, playerId, date: TODAY, answer: "free" });
+    const fill = await as.mutation(api.player.fillRest, args);
+    await as.mutation(api.player.clearMonth, { ...args, action: { undoFill: fill.added } });
+    await expectErrorCode(
+      as.mutation(api.player.clearMonth, { ...args, action: { resetShared: false } }),
+      "PLAYER_LOCKED",
+    );
+    expect(await as.query(api.player.answers, args)).toEqual({ [TODAY]: "free" });
+    await as.mutation(api.player.clearMonth, { ...args, action: { resetShared: true } });
+    expect(await as.query(api.player.answers, args)).toEqual({});
   });
 });
 
@@ -1535,7 +1631,7 @@ describe("keeping the Group on an answer", () => {
       month: "2026-10",
     });
 
-    expect(filled).toEqual({ keptNow: true });
+    expect(filled.keptNow).toBe(true);
     expect(await claimedPlayerIdIn(player.as, shareToken)).toBe(ada);
   });
 

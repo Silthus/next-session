@@ -1,5 +1,4 @@
 import { Link } from "@tanstack/react-router";
-import type { FunctionReturnType } from "convex/server";
 import {
   useEffect,
   useId,
@@ -9,7 +8,7 @@ import {
   type RefObject,
   type TouchEvent,
 } from "react";
-import type { api } from "../../../convex/_generated/api";
+import { GroupAvailability, type Roster } from "./GroupAvailability";
 import { ANSWERS, nextAnswer, type Answer } from "../../../shared/answers";
 import type { IsoDate, IsoMonth } from "../../../shared/dates";
 import { pageTitle } from "../../lib/pageTitle";
@@ -24,6 +23,7 @@ import { Skeleton } from "../../ui/Skeleton";
 import { useFocusOnMount } from "../../ui/useFocusOnMount";
 import { KeepSessionsCard, type KeepSessionsOffer } from "./KeepGroup";
 import { NextSessions } from "./NextSessions";
+import { ResetMonth } from "../group/calendar/ResetMonth";
 import { Progress } from "./Progress";
 import {
   dayLabel,
@@ -46,17 +46,6 @@ function answerSaved(groupId: string) {
   groupsAnsweredThisPageLoad.add(groupId);
   track({ name: "answers_started", group_id: groupId });
 }
-
-type OthersAnswers = NonNullable<FunctionReturnType<typeof api.player.othersAnswers>>;
-type OthersOnADay = OthersAnswers["days"][IsoDate];
-
-export type OthersOverlay = {
-  shown: boolean;
-  answers: OthersAnswers | undefined;
-  introVisible: boolean;
-  onToggle: () => void;
-  onIntroDismiss: () => void;
-};
 
 const answerLabels: Record<Answer, string> = { free: "Free", maybe: "Maybe", busy: "Busy" };
 const answerGlyphs: Record<Answer, string> = { free: "✓", maybe: "?", busy: "✕" };
@@ -88,7 +77,9 @@ export function PlayerCalendar({
   keepGroup,
   keepSessions,
   accountControl,
-  others,
+  roster,
+  onReset,
+  undoFill,
 }: {
   groupId: string;
   groupName: string;
@@ -110,9 +101,15 @@ export function PlayerCalendar({
   keepGroup?: ReactNode;
   keepSessions?: KeepSessionsOffer;
   accountControl?: ReactNode;
-  others?: OthersOverlay;
+  roster?: Roster;
+  onReset?: () => Promise<void>;
+  undoFill?: { busy: boolean; run: () => void };
 }) {
   const view = playerMonth({ month, today, answers: answers ?? {}, sessions });
+  const [groupView, setGroupView] = useState(false);
+  const canSwitch = roster !== undefined && !view.readOnly;
+  if (groupView && !canSwitch) setGroupView(false);
+  const viewingGroup = canSwitch && groupView;
   const [taps, setTaps] = useState(0);
   const [stagger, setStagger] = useState<ReadonlyMap<IsoDate, number>>(new Map());
   const loaded = answers !== undefined;
@@ -203,6 +200,23 @@ export function PlayerCalendar({
     />
   );
 
+  const nextSessions = (
+    <NextSessions
+      groupId={groupId}
+      shareToken={shareToken}
+      keptInMyGroups={keptInMyGroups}
+      inviteSent={inviteSent}
+      sessions={sessions}
+      timeZone={timeZone}
+      today={today}
+      empty={
+        viewingGroup && (
+          <p className="rounded-xl bg-surface p-4 text-sm text-ink-2">No upcoming sessions.</p>
+        )
+      }
+    />
+  );
+
   return (
     <div className="flex min-h-dvh flex-col">
       <title>{pageTitle(groupName)}</title>
@@ -218,7 +232,7 @@ export function PlayerCalendar({
               {groupName}
             </h1>
             <p className="text-xs text-ink-3">
-              Answering as{" "}
+              {viewingGroup ? "Viewing as " : "Answering as "}
               <span className="inline-block max-w-40 truncate align-bottom font-semibold text-ink">
                 {playerName}
               </span>{" "}
@@ -238,7 +252,7 @@ export function PlayerCalendar({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {accountControl}
-          {!view.readOnly && (
+          {!view.readOnly && !viewingGroup && (
             <button
               type="button"
               aria-label="How it works"
@@ -255,64 +269,126 @@ export function PlayerCalendar({
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-4 px-4 pb-10 sm:px-5">
-        <NextSessions
-          groupId={groupId}
-          shareToken={shareToken}
-          keptInMyGroups={keptInMyGroups}
-          inviteSent={inviteSent}
-          sessions={sessions}
-          timeZone={timeZone}
-          today={today}
-        />
-        {!view.readOnly &&
-          (loaded ? (
-            <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
-              <Progress {...view.progress} />
-            </div>
-          ) : (
-            <Skeleton className="h-15.5 rounded-xl" />
-          ))}
+      <main
+        className={cn(
+          "mx-auto flex w-full flex-1 flex-col gap-4 px-4 pb-10 sm:px-5",
+          viewingGroup ? "max-w-[90rem]" : "max-w-xl",
+        )}
+      >
+        {canSwitch && (
+          <div
+            role="group"
+            aria-label="Calendar view"
+            className="mx-auto grid w-full max-w-md grid-cols-2 gap-1 rounded-full border border-line bg-surface-2 p-1"
+          >
+            {[false, true].map((showGroup) => {
+              const label = showGroup ? "Group view" : "My availability";
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={groupView === showGroup}
+                  className={cn(
+                    "min-h-11 rounded-full px-2 text-sm font-semibold text-ink-2 transition-colors hover:text-ink aria-pressed:bg-accent aria-pressed:text-accent-ink aria-pressed:shadow-card",
+                    focusRing,
+                  )}
+                  onClick={() => {
+                    if (groupView === showGroup) return;
+                    setGroupView(showGroup);
+                    track({ name: "group_view_toggled", group_id: groupId, shown: showGroup });
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {viewingGroup ? (
+          <GroupAvailability
+            key={month}
+            roster={roster}
+            shareToken={shareToken}
+            month={month}
+            today={today}
+            sessions={sessions}
+            timeZone={timeZone}
+            nextSessions={nextSessions}
+            onMonthChange={onMonthChange}
+          />
+        ) : (
+          <>
+            {nextSessions}
+            {!view.readOnly &&
+              (loaded ? (
+                <div className="rounded-xl border border-line bg-surface p-3.5 shadow-card">
+                  <Progress {...view.progress} />
+                </div>
+              ) : (
+                <Skeleton className="h-15.5 rounded-xl" />
+              ))}
 
-        <MonthCard
-          view={view}
-          loaded={loaded}
-          hintVisible={hintVisible && !view.readOnly}
-          headingRef={monthHeading}
-          stagger={stagger}
-          others={view.readOnly ? undefined : others}
-          onAnswer={answer}
-          onMonthChange={onMonthChange}
-        />
+            <MonthCard
+              view={view}
+              loaded={loaded}
+              hintVisible={hintVisible && !view.readOnly}
+              headingRef={monthHeading}
+              stagger={stagger}
+              onAnswer={answer}
+              onMonthChange={onMonthChange}
+            />
 
-        {!view.readOnly && !loaded && <Skeleton className="h-14 rounded-xl" />}
-        {!view.readOnly &&
-          loaded &&
-          (view.done ? (
-            doneCard
-          ) : (
-            <div ref={fillRestSlot}>
-              <Button
-                variant={view.progress.answered > 0 ? "secondary" : "ghost"}
-                size="lg"
+            {loaded && !view.readOnly && view.progress.answered > 0 && undoFill && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-2 text-sm">
+                <span role="status">Marked the remaining nights busy.</span>
+                <Button variant="soft" busy={undoFill.busy && "Undoing…"} onClick={undoFill.run}>
+                  Undo
+                </Button>
+              </div>
+            )}
+            {!view.readOnly && !loaded && <Skeleton className="h-14 rounded-xl" />}
+            {!view.readOnly &&
+              loaded &&
+              (view.done ? (
+                doneCard
+              ) : (
+                <div ref={fillRestSlot}>
+                  <Button
+                    variant={view.progress.answered > 0 ? "secondary" : "ghost"}
+                    size="lg"
+                    className={cn(
+                      "w-full",
+                      view.progress.answered > 0 && "border-busy/40! dark:text-busy!",
+                    )}
+                    onClick={fillRest}
+                  >
+                    <span className="size-3 rounded-full bg-busy" aria-hidden="true" />
+                    Mark the other {view.fillRest.length} night
+                    {view.fillRest.length === 1 ? "" : "s"} busy
+                  </Button>
+                </div>
+              ))}
+
+            <Legend showsCancelled={view.days.some((day) => day.cancelled)} />
+            <p className="text-center text-xs text-ink-3">
+              {view.readOnly ? LOCK_TIP : TIPS[Math.floor(taps / 3) % TIPS.length]}
+            </p>
+            {onReset && !view.readOnly && view.progress.answered > 0 && (
+              <ResetMonth
+                key={month}
+                name={playerName}
+                month={month}
+                shared={keptInMyGroups}
+                onReset={onReset}
                 className={cn(
-                  "w-full",
-                  view.progress.answered > 0 && "border-busy/40! dark:text-busy!",
+                  "min-h-11 self-center rounded-md px-3 text-sm font-semibold text-ink-2 hover:bg-surface-hover hover:text-ink",
+                  focusRing,
                 )}
-                onClick={fillRest}
-              >
-                <span className="size-3 rounded-full bg-busy" aria-hidden="true" />
-                Mark the other {view.fillRest.length} night{view.fillRest.length === 1 ? "" : "s"}{" "}
-                busy
-              </Button>
-            </div>
-          ))}
-
-        <Legend showsCancelled={view.days.some((day) => day.cancelled)} />
-        <p className="text-center text-xs text-ink-3">
-          {view.readOnly ? LOCK_TIP : TIPS[Math.floor(taps / 3) % TIPS.length]}
-        </p>
-        {!keepSessionsShown && keepGroup}
+              />
+            )}
+            {!keepSessionsShown && keepGroup}
+          </>
+        )}
       </main>
 
       <footer className="mx-auto flex w-full max-w-xl flex-col items-center gap-2 px-4 pb-6 sm:px-5">
@@ -337,7 +413,6 @@ function MonthCard({
   hintVisible,
   headingRef,
   stagger,
-  others,
   onAnswer,
   onMonthChange,
 }: {
@@ -346,14 +421,12 @@ function MonthCard({
   hintVisible: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   stagger: ReadonlyMap<IsoDate, number>;
-  others: OthersOverlay | undefined;
   onAnswer: (day: PlayerDay) => void;
   onMonthChange: (month: IsoMonth) => void;
 }) {
   const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const hintDate = view.days.find((day) => !day.locked)?.date;
   const hintId = useId();
-  const othersShown = others?.shown === true ? others.answers : undefined;
 
   function startSwipe(event: TouchEvent) {
     const touch = event.touches[0];
@@ -435,7 +508,6 @@ function MonthCard({
               <DayTile
                 day={day}
                 staggerIndex={stagger.get(day.date)}
-                others={othersShown && othersOn(othersShown, day)}
                 describedBy={hintVisible && day.date === hintDate ? hintId : undefined}
                 onAnswer={onAnswer}
               />
@@ -451,108 +523,18 @@ function MonthCard({
           ),
         )}
       </div>
-      {others && loaded && (
-        <OthersSwitch others={others} introVisible={others.introVisible && !hintVisible} />
-      )}
     </section>
   );
 }
 
-function othersOn(answers: OthersAnswers, day: PlayerDay) {
-  const counts = answers.days[day.date];
-  if (day.locked || counts === undefined) return undefined;
-  return { ...counts, of: answers.others };
-}
-
-function OthersSwitch({ others, introVisible }: { others: OthersOverlay; introVisible: boolean }) {
-  const introId = useId();
-  return (
-    <>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span
-          className={cn(
-            "flex items-center gap-1.5 text-xs text-ink-3",
-            !others.shown && "invisible",
-          )}
-          aria-hidden="true"
-        >
-          <span className="flex h-1 w-6 overflow-hidden rounded-full bg-surface-2">
-            <span className="w-1/2 bg-free" />
-            <span className="w-1/4 bg-maybe-bar" />
-          </span>
-          Others free · maybe
-        </span>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={others.shown}
-          aria-describedby={introVisible ? introId : undefined}
-          onClick={others.onToggle}
-          className={cn(
-            "-my-2 inline-flex min-h-11 items-center gap-2 rounded-full px-1 text-xs font-semibold text-ink-2 hover:text-ink",
-            focusRing,
-          )}
-        >
-          Show others
-          <span
-            aria-hidden="true"
-            className={cn(
-              "flex h-5 w-9 items-center rounded-full p-0.5 transition-colors duration-150",
-              others.shown ? "bg-free" : "bg-surface-2",
-            )}
-          >
-            <span
-              className={cn(
-                "size-4 rounded-full bg-white shadow-card transition-transform duration-150 ease-(--ease-snap) dark:bg-paper",
-                others.shown && "translate-x-4",
-              )}
-            />
-          </span>
-        </button>
-      </div>
-      {introVisible && <OthersIntro id={introId} onDismiss={others.onIntroDismiss} />}
-    </>
-  );
-}
-
-function OthersIntro({ id, onDismiss }: { id: string; onDismiss: () => void }) {
-  return (
-    <div
-      role="dialog"
-      aria-label="New: see who else can play"
-      className="animate-rise relative mt-2 ml-auto max-w-72 rounded-md bg-ink px-3 py-2.5 text-xs leading-snug font-medium text-paper shadow-card"
-    >
-      <span aria-hidden="true" className="absolute -top-1 right-6 size-2.5 rotate-45 bg-ink" />
-      <p id={id}>
-        <span className="font-bold">New:</span> the bar on each night shows who else can play. Green
-        is free, orange is maybe. Switch it off here anytime.
-      </p>
-      <button
-        type="button"
-        onClick={onDismiss}
-        className={cn(
-          "-mx-1 mt-1 -mb-1 rounded-sm px-1 py-1 font-bold underline underline-offset-2",
-          focusRing,
-        )}
-      >
-        Got it
-      </button>
-    </div>
-  );
-}
-
-type OthersOnTile = OthersOnADay & { of: number };
-
 function DayTile({
   day,
   staggerIndex,
-  others,
   describedBy,
   onAnswer,
 }: {
   day: PlayerDay;
   staggerIndex: number | undefined;
-  others: OthersOnTile | undefined;
   describedBy: string | undefined;
   onAnswer: (day: PlayerDay) => void;
 }) {
@@ -562,7 +544,7 @@ function DayTile({
     <button
       type="button"
       disabled={day.locked}
-      aria-label={tileLabel(day, others)}
+      aria-label={tileLabel(day)}
       aria-describedby={describedBy}
       onClick={() => {
         setPopping(true);
@@ -592,9 +574,7 @@ function DayTile({
         {day.dayOfMonth}
       </span>
       {day.answer && (
-        <span className={cn("self-end text-sm leading-none font-bold", others && "mb-1 sm:mb-0.5")}>
-          {answerGlyphs[day.answer]}
-        </span>
+        <span className="self-end text-sm leading-none font-bold">{answerGlyphs[day.answer]}</span>
       )}
       {day.session && (
         <span className="absolute -top-1.5 -right-1.5 rounded-full bg-accent px-1 text-[9px] leading-4 font-bold text-accent-ink">
@@ -602,27 +582,7 @@ function DayTile({
         </span>
       )}
       {day.cancelled && <CancelledMark />}
-      {others && <OthersMeter others={others} onSolid={day.answer !== null} />}
     </button>
-  );
-}
-
-function OthersMeter({ others, onSolid }: { others: OthersOnTile; onSolid: boolean }) {
-  const share = (count: number) => `${String((count / Math.max(others.of, 1)) * 100)}%`;
-  return (
-    <span
-      aria-hidden="true"
-      data-others-meter=""
-      className={cn(
-        "absolute inset-x-1 bottom-0.5 flex h-1.5 rounded-full p-px sm:inset-x-2 sm:bottom-1",
-        onSolid ? "bg-white dark:bg-paper" : "bg-surface-2",
-      )}
-    >
-      <span className="flex size-full overflow-hidden rounded-full">
-        <span className="bg-free" style={{ width: share(others.free) }} />
-        <span className="bg-maybe-bar" style={{ width: share(others.maybe) }} />
-      </span>
-    </span>
   );
 }
 
@@ -740,14 +700,9 @@ function Legend({ showsCancelled }: { showsCancelled: boolean }) {
   );
 }
 
-function tileLabel(day: PlayerDay, others: OthersOnTile | undefined): string {
+function tileLabel(day: PlayerDay): string {
   const answer = day.answer ? answerLabels[day.answer] : "Not set";
-  return `${dayLabel(day.date)}: ${answer}${sessionNote(day)}${othersNote(others)}`;
-}
-
-function othersNote(others: OthersOnTile | undefined): string {
-  if (!others) return "";
-  return `, others: ${String(others.free)} free, ${String(others.maybe)} maybe`;
+  return `${dayLabel(day.date)}: ${answer}${sessionNote(day)}`;
 }
 
 function sessionNote(day: PlayerDay): string {

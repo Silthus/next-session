@@ -1,4 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { IsoMonth } from "../../../../shared/dates";
+import { ResetMonth } from "../calendar/ResetMonth";
 import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary";
 import { Avatar } from "../../../ui/Avatar";
 import { Button } from "../../../ui/Button";
@@ -13,6 +15,7 @@ import { EmptyLine, RailCard } from "./RailCard";
 type PlayersProps<Player extends PlayerRow> = {
   progress: readonly PlayerProgress<Player>[];
   addRequest?: number;
+  reset?: { month: IsoMonth; run: (player: Player) => Promise<void> };
   onAdd: (name: string) => Promise<unknown>;
   onRename: (playerId: Player["_id"], name: string) => Promise<unknown>;
   onRemove: (playerId: Player["_id"]) => Promise<unknown>;
@@ -24,6 +27,7 @@ type AddForm = "closed" | "open" | "openedByGm";
 export function Players<Player extends PlayerRow>({
   progress,
   addRequest = 0,
+  reset,
   onAdd,
   onRename,
   onRemove,
@@ -82,6 +86,7 @@ export function Players<Player extends PlayerRow>({
             <PlayerItem
               key={entry.player._id}
               entry={entry}
+              reset={reset}
               onRename={(name) => onRename(entry.player._id, name)}
               onRemove={async () => {
                 await onRemove(entry.player._id);
@@ -120,15 +125,40 @@ function rosterStatus(progress: readonly PlayerProgress<PlayerRow>[]) {
   return `${String(done)} of ${String(progress.length)} answered every night`;
 }
 
+export function PlayerProgressList({
+  progress,
+}: {
+  progress: readonly PlayerProgress<PlayerRow>[];
+}) {
+  return (
+    <RailCard title={`Players · ${String(progress.length)}`} status={rosterStatus(progress)}>
+      <ul className="mt-3 flex max-h-[26.5rem] flex-col gap-3 overflow-y-auto">
+        {progress.map(({ player, answered, fillable }) => (
+          <li key={player._id} className="flex items-center gap-2.5">
+            <Avatar name={player.name} size="sm" />
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">
+              {player.name}
+              <AnswerTrack answered={answered} fillable={fillable} />
+            </span>
+            <AnswerProgress answered={answered} fillable={fillable} />
+          </li>
+        ))}
+      </ul>
+    </RailCard>
+  );
+}
+
 type Mode = "view" | "actions" | "renaming" | "confirmingRemove" | "confirmingUnlock";
 
-function PlayerItem({
+function PlayerItem<Player extends PlayerRow>({
   entry: { player, answered, fillable },
+  reset,
   onRename,
   onRemove,
   onRelease,
 }: {
-  entry: PlayerProgress<PlayerRow>;
+  entry: PlayerProgress<Player>;
+  reset?: PlayersProps<Player>["reset"];
   onRename: (name: string) => Promise<unknown>;
   onRemove: () => Promise<unknown>;
   onRelease: (claimedAt: number | undefined) => Promise<unknown>;
@@ -149,6 +179,7 @@ function PlayerItem({
   };
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
+    if (event.target instanceof Element && event.target.closest("dialog")) return;
     event.stopPropagation();
     backToView();
   };
@@ -199,6 +230,7 @@ function PlayerItem({
     );
   }
   const showingActions = mode === "actions";
+  const canReset = !player.claimed && answered > 0 && reset;
   return (
     <li
       onKeyDown={showingActions ? closeOnEscape : undefined}
@@ -227,12 +259,24 @@ function PlayerItem({
           id={actionsId}
           className={cn(
             "flex items-center gap-1",
-            player.claimed ? "order-last basis-full justify-end" : "shrink-0",
+            player.claimed || canReset ? "order-last basis-full justify-end flex-wrap" : "shrink-0",
           )}
         >
           <button type="button" className={rowActionClassName} onClick={() => setMode("renaming")}>
             Rename
           </button>
+          {canReset && (
+            <ResetMonth
+              key={reset.month}
+              name={player.name}
+              month={reset.month}
+              className={rowActionClassName}
+              onReset={async () => {
+                await reset.run(player);
+                backToView();
+              }}
+            />
+          )}
           {player.claimed && (
             <button
               type="button"

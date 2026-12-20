@@ -43,6 +43,9 @@ const refusedWith =
   };
 
 const lockedCalls: Record<string, LockedCall> = {
+  "player.groupAvailability": readsAsMissing((caller, locked) =>
+    caller.query(api.player.groupAvailability, { ...locked, month: BOOKABLE_MONTH }),
+  ),
   "player.answers": readsAsMissing(
     async (caller, locked) =>
       await caller.query(api.player.answers, { ...locked, month: BOOKABLE_MONTH }),
@@ -55,6 +58,13 @@ const lockedCalls: Record<string, LockedCall> = {
     ["PLAYER_LOCKED"],
     async (caller, locked) =>
       await caller.mutation(api.player.answer, { ...locked, date: BOOKABLE_DATE, answer: "busy" }),
+  ),
+  "player.clearMonth": refusedWith(["PLAYER_LOCKED"], (caller, locked) =>
+    caller.mutation(api.player.clearMonth, {
+      ...locked,
+      month: BOOKABLE_MONTH,
+      action: { resetShared: true },
+    }),
   ),
   "player.fillRest": refusedWith(
     ["PLAYER_LOCKED"],

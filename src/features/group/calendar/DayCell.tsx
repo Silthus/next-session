@@ -2,7 +2,7 @@ import { useId, useState, type CSSProperties, type KeyboardEvent } from "react";
 import type { Answer } from "../../../../shared/answers";
 import type { FunctionReturnType } from "convex/server";
 import type { api } from "../../../../convex/_generated/api";
-import type { DaySummary, PlayerRow } from "../../../../shared/monthSummary";
+import type { DaySummary, PlayerRow, SessionRow } from "../../../../shared/monthSummary";
 import { cn } from "../../../ui/cn";
 import { longDayLabel, weekdayColumn } from "./calendarDates";
 import { IconStar, IconStarCancelled } from "../../../ui/icons";
@@ -10,7 +10,8 @@ import { IconStar, IconStarCancelled } from "../../../ui/icons";
 export type CalendarSession = NonNullable<
   FunctionReturnType<typeof api.schedule.month>
 >["sessions"][number];
-export type CalendarDay = DaySummary<PlayerRow, CalendarSession>;
+export type CalendarDay = DaySummary<PlayerRow, SessionRow>;
+export type ScheduleDay = DaySummary<PlayerRow, CalendarSession>;
 
 export const MAX_PLAYERS_WITH_BARS = 8;
 export const MAX_TINT_PERCENT = 55;
