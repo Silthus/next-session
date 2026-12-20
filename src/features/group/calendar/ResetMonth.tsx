@@ -29,7 +29,7 @@ export function ResetMonth({
       await onReset();
       setOpen(false);
     } catch (error) {
-      setFailure(errorMessage(error, "fillRest"));
+      setFailure(errorMessage(error, "clearMonth"));
     } finally {
       setBusy(false);
     }

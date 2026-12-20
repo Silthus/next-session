@@ -184,6 +184,35 @@ async function accountClaimingWithAnAnswer(gm: Gm, name: string) {
   return account;
 }
 
+test("a player confirms that resetting shared availability clears both groups", async ({
+  page,
+}) => {
+  const first = await seedGroup("Thursday Crew");
+  const second = await seedGroup("Sunday Table");
+  const account = await accountClaimingWithAnAnswer(first.gm, "Dana");
+  const playerId = await account.client.mutation(api.player.join, {
+    shareToken: second.gm.shareToken,
+    name: "Dana",
+  });
+  const date = todayUtc(Date.now());
+  const otherAnswers = async () =>
+    (
+      await second.gm.client.query(api.schedule.month, {
+        groupId: second.gm.groupId,
+        month: monthOf(date),
+      })
+    )?.answers;
+  expect(await otherAnswers()).toEqual([{ playerId, date, answer: "free" }]);
+
+  await openAsGm(page, account, first.link);
+  await page.getByRole("button", { name: "Reset month" }).click();
+  const dialog = page.getByRole("dialog", { name: /Reset .* for Dana/ });
+  await expect(dialog).toContainText("every group where you play with this account");
+  await dialog.getByRole("button", { name: "Reset month" }).click();
+  await expect(todayTile(page)).toHaveAccessibleName(/: Not set$/);
+  expect(await otherAnswers()).toEqual([]);
+});
+
 async function logInFromTheSheet(page: Page, email: string) {
   const sheet = await fillAccount(page, email);
   await sheet.getByRole("button", { name: "Log in" }).click();
@@ -312,6 +341,7 @@ test("the GM unlocks a mistaken claim, and the Share Link answers as that name a
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await roster.getByRole("button", { name: "More for Dana" }).click();
+    await expect(roster.getByRole("button", { name: "Reset month" })).toHaveCount(0);
     await roster.getByRole("button", { name: "Unlock" }).click();
     await roster.getByRole("button", { name: "Keep locked" }).click();
     await page.reload();

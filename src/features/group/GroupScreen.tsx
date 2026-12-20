@@ -1,5 +1,5 @@
 import { Navigate, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { api } from "../../../convex/_generated/api";
 import type { Id } from "../../../convex/_generated/dataModel";
@@ -210,7 +210,6 @@ function GroupSurface({
   const loaded = useMonthSchedule(groupId, requestedMonth);
   const sessions = useSessionActions(groupId, showToast);
   const rail = useRailActions(groupId, showToast);
-  const clearMonth = useMutation(api.player.clearMonth);
   const [nudgeSnoozedAt, setNudgeSnoozedAt] = useState(() => nudgeDismissedAt());
   const [openedAt] = useState(() => Date.now());
   const [addPlayerRequests, setAddPlayerRequests] = useState(0);
@@ -363,19 +362,8 @@ function GroupSurface({
             <Players
               progress={summary.progress}
               addRequest={addPlayerRequests}
-              month={month}
-              onReset={
-                month === requestedMonth
-                  ? async (player) => {
-                      await clearMonth({
-                        shareToken: group.shareToken,
-                        playerId: player._id,
-                        month,
-                        action: { resetShared: false },
-                      });
-                      showToast(`Reset ${monthLabel(month)} for ${player.name}.`);
-                    }
-                  : undefined
+              reset={
+                month === requestedMonth ? rail.resetForMonth(group.shareToken, month) : undefined
               }
               onAdd={rail.addPlayer}
               onRename={rail.renamePlayer}

@@ -435,7 +435,7 @@ function PlayerAnswers({
       await clearMonth({ shareToken, playerId, month, action: { undoFill: added } });
       setLastFill((current) => (current?.added === added ? undefined : current));
     } catch (error) {
-      showToast(errorMessage(error, "fillRest"));
+      showToast(errorMessage(error, "clearMonth"));
     } finally {
       setUndoing(false);
     }
@@ -465,6 +465,9 @@ function PlayerAnswers({
   }
 
   if (answers === null) return <NotFoundScreen kind="link" />;
+  if (lastFill?.month === month && answers && !Object.values(answers).includes("busy")) {
+    setLastFill(undefined);
+  }
 
   return (
     <PlayerCalendar
@@ -484,7 +487,13 @@ function PlayerAnswers({
       onAnswer={(date, answer) => {
         if (hintVisible) dismissHint();
         const saving = saveAnswer({ shareToken, playerId, date, answer });
-        saving.then(saved, (error: unknown) => showToast(errorMessage(error, "answer")));
+        saving.then(
+          (result) => {
+            saved(result);
+            setLastFill((current) => (current?.month === month ? undefined : current));
+          },
+          (error: unknown) => showToast(errorMessage(error, "answer")),
+        );
         return saving;
       }}
       onFillRest={(fillMonth) => {

@@ -108,6 +108,7 @@ export function PlayerCalendar({
   const view = playerMonth({ month, today, answers: answers ?? {}, sessions });
   const [groupView, setGroupView] = useState(false);
   const canSwitch = roster !== undefined && !view.readOnly;
+  if (groupView && !canSwitch) setGroupView(false);
   const viewingGroup = canSwitch && groupView;
   const [taps, setTaps] = useState(0);
   const [stagger, setStagger] = useState<ReadonlyMap<IsoDate, number>>(new Map());
@@ -294,7 +295,7 @@ export function PlayerCalendar({
                   onClick={() => {
                     if (groupView === showGroup) return;
                     setGroupView(showGroup);
-                    track({ name: "others_overlay_toggled", group_id: groupId, shown: showGroup });
+                    track({ name: "group_view_toggled", group_id: groupId, shown: showGroup });
                   }}
                 >
                   {label}

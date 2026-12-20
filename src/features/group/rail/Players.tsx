@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import type { IsoMonth } from "../../../../shared/dates";
 import { ResetMonth } from "../calendar/ResetMonth";
 import type { PlayerProgress, PlayerRow } from "../../../../shared/monthSummary";
 import { Avatar } from "../../../ui/Avatar";
@@ -14,8 +15,7 @@ import { EmptyLine, RailCard } from "./RailCard";
 type PlayersProps<Player extends PlayerRow> = {
   progress: readonly PlayerProgress<Player>[];
   addRequest?: number;
-  month?: string;
-  onReset?: (player: Player) => Promise<void>;
+  reset?: { month: IsoMonth; run: (player: Player) => Promise<void> };
   onAdd: (name: string) => Promise<unknown>;
   onRename: (playerId: Player["_id"], name: string) => Promise<unknown>;
   onRemove: (playerId: Player["_id"]) => Promise<unknown>;
@@ -27,8 +27,7 @@ type AddForm = "closed" | "open" | "openedByGm";
 export function Players<Player extends PlayerRow>({
   progress,
   addRequest = 0,
-  month,
-  onReset,
+  reset,
   onAdd,
   onRename,
   onRemove,
@@ -87,8 +86,7 @@ export function Players<Player extends PlayerRow>({
             <PlayerItem
               key={entry.player._id}
               entry={entry}
-              month={month}
-              onReset={onReset && (() => onReset(entry.player))}
+              reset={reset}
               onRename={(name) => onRename(entry.player._id, name)}
               onRemove={async () => {
                 await onRemove(entry.player._id);
@@ -152,17 +150,15 @@ export function PlayerProgressList({
 
 type Mode = "view" | "actions" | "renaming" | "confirmingRemove" | "confirmingUnlock";
 
-function PlayerItem({
+function PlayerItem<Player extends PlayerRow>({
   entry: { player, answered, fillable },
-  month,
-  onReset,
+  reset,
   onRename,
   onRemove,
   onRelease,
 }: {
-  entry: PlayerProgress<PlayerRow>;
-  month?: string;
-  onReset?: () => Promise<void>;
+  entry: PlayerProgress<Player>;
+  reset?: PlayersProps<Player>["reset"];
   onRename: (name: string) => Promise<unknown>;
   onRemove: () => Promise<unknown>;
   onRelease: (claimedAt: number | undefined) => Promise<unknown>;
@@ -233,7 +229,7 @@ function PlayerItem({
     );
   }
   const showingActions = mode === "actions";
-  const canReset = !player.claimed && answered > 0 && month && onReset;
+  const canReset = !player.claimed && answered > 0 && reset;
   return (
     <li
       onKeyDown={showingActions ? closeOnEscape : undefined}
@@ -270,12 +266,12 @@ function PlayerItem({
           </button>
           {canReset && (
             <ResetMonth
-              key={month}
+              key={reset.month}
               name={player.name}
-              month={month}
+              month={reset.month}
               className={rowActionClassName}
               onReset={async () => {
-                await onReset();
+                await reset.run(player);
                 backToView();
               }}
             />

@@ -445,6 +445,18 @@ describe("the read-only group calendar", () => {
     expect(screen.getByRole("button", { name: "Friday, October 9: Not set" })).toBeTruthy();
   });
 
+  it("stays on My availability after browsing back to a past month", async () => {
+    queries["player:groupAvailability2026-10"] = [];
+    queries["player:answers2026-09"] = {};
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Group view" }));
+    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
+    await screen.findByRole("heading", { name: "September 2026" });
+    await userEvent.click(screen.getByRole("button", { name: "Next month" }));
+    const mine = await screen.findByRole("button", { name: "My availability" });
+    expect(mine.getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("leaves group availability off for a solo player and for past months", async () => {
     queries["player:group"] = { ...roster, players: [roster.players[0]] };
     queries["player:answers2026-09"] = {};

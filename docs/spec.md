@@ -741,7 +741,7 @@ export type BrowserEvent =
   | { name: "share_link_shared"; surface: "landing" | "rail" | "compact"; channel: "whatsapp" | "telegram" | "mail" | "native" }
   | { name: "fill_rest_used"; group_id: string } // once the nights are saved
   | { name: "answers_started"; group_id: string } // once per page load and Group, at the first saved tap or Fill the rest
-  | { name: "others_overlay_toggled"; group_id: string; shown: boolean } // switching between My availability and Group view
+  | { name: "group_view_toggled"; group_id: string; shown: boolean }
   | { name: "save_started" } // password or Google
   | { name: "sign_in_failed"; flow: "signUp" | "signIn"; code: string } // only the auth refusals: WEAK_PASSWORD, EMAIL_TAKEN, INVALID_CREDENTIALS, RATE_LIMITED
   | { name: "keep_group_started"; group_id: string; surface: "done_card" | "keep_card" | "keep_line" } // the tap on a keep button, and which one
@@ -764,7 +764,7 @@ The committed facts behind these steps (a link or Group created, a Player claime
 | --- | --- |
 | `share_link_copied`, `share_link_shared` | `ShareLinkCard` (`surface` is a prop: `landing` from the landing, else `compact` or `rail`). One event per Copy press with the final method; a native share counts once it resolves |
 | `answers_started`, `fill_rest_used` | `PlayerCalendar`, which takes `groupId` |
-| `others_overlay_toggled` | calendar view switch in `PlayerCalendar` |
+| `group_view_toggled` | calendar view switch in `PlayerCalendar` |
 | `keep_group_started` | `KeepGroup` (`keep_card` from the Keep card, `keep_line` from the quiet line) and the Keep your sessions card (`done_card`) |
 | `calendar_downloaded` | `NextSessions` on the player page, one per press on **Add to calendar** |
 | `save_started` | `saveGroups` and `saveThroughGoogle` in `save.ts` |

@@ -205,9 +205,14 @@ test("the open night floats beside its cell and closes on a click elsewhere", as
   await expect(page).not.toHaveURL(/day=/);
 });
 
-test("the GM can reset one player's month from the roster", async ({ page }) => {
+test("the GM can reset one player's month from the roster", async ({ page, browser }) => {
   const gm = await signInAnonymousGm();
   await seedCrew(gm);
+  const player = await browser.newPage();
+  await player.goto(`/s/${gm.shareToken}?month=${nextMonth}`);
+  await player.getByRole("button", { name: "Ana", exact: true }).click();
+  await player.getByRole("button", { name: /Mark the other/ }).click();
+  await expect(player.getByRole("button", { name: "Undo" })).toBeVisible();
   await openAsGm(page, gm, `/g/${gm.groupId}?month=${nextMonth}`);
   const players = playersCard(page);
   await players.getByRole("button", { name: "More for Ana" }).click();
@@ -221,6 +226,12 @@ test("the GM can reset one player's month from the roster", async ({ page }) => 
   );
   await expect(players.getByRole("listitem").filter({ hasText: "Ana" })).toContainText("0/");
   await expect(players.getByRole("listitem").filter({ hasText: "Ben" })).toContainText("3/");
+  await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
+  await expect(player.getByRole("button", { name: "Reset month" })).toBeHidden();
+  await player.getByRole("button", { name: /: Not set$/ }).first().click();
+  await expect(player.getByRole("button", { name: "Reset month" })).toBeVisible();
+  await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
+  await player.close();
 });
 
 test("the GM adds, renames, and removes Players", async ({ page }) => {

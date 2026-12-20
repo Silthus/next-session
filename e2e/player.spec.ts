@@ -685,6 +685,22 @@ test.describe("player surface screenshots", () => {
     });
   });
 
+  test("group details fit a narrow phone with a long roster", async ({ page }) => {
+    const group = await seedGroup(longRoster);
+    const { today } = currentDates();
+    await answerFor(group, "Ben", today, "busy");
+    await answerAs(page, group, "Ana");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(group.link);
+    await page.getByRole("button", { name: "Group view" }).click();
+    await tile(page, today).click();
+    const sheet = page.getByRole("dialog", { name: dayLabel(today) });
+    await expect(sheet.getByRole("listitem")).toHaveCount(longRoster.length);
+    await expect(sheet).toBeInViewport();
+    expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: `${screenshotDir}/group-day--320.png`, animations: "disabled" });
+  });
+
   test("the done card at 390 and 1440 px, light and dark", async ({ page }) => {
     const group = await seedGroup(["Ana", "Ben"]);
     await group.gm.mutation(api.player.fillRest, {
