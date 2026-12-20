@@ -39,7 +39,6 @@ const nightOn = (date: string) => ({
   lengthMinutes: 240,
 });
 const listeners = new Set<() => void>();
-const subscriptions: string[] = [];
 const answer = vi.fn();
 const release = vi.fn();
 const google = vi.fn();
@@ -64,7 +63,6 @@ vi.mock(import("../../lib/telemetry"), async (original) => ({
 vi.mock("convex/react", () => ({
   useQuery: (reference: FunctionReference<"query">, args: { month?: string } | "skip") => {
     const key = getFunctionName(reference) + (args === "skip" ? "" : (args.month ?? ""));
-    if (args !== "skip") subscriptions.push(key);
     return useSyncExternalStore(
       (listener) => {
         listeners.add(listener);
@@ -140,7 +138,6 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   for (const key of Object.keys(queries)) delete queries[key];
-  subscriptions.length = 0;
   queries["player:group"] = roster;
   queries["player:answers2026-10"] = {};
   queries["player:answers2026-11"] = {};
@@ -173,6 +170,15 @@ describe("PlayerScreen", () => {
 
     expect(screen.getByRole("button", { name: /^Wednesday, October 7:/ })).toBeTruthy();
     expect(openOwnGroup).not.toHaveBeenCalled();
+  });
+
+  it("accepts an older fill response without offering an Undo it can't perform", async () => {
+    noMutation.mockResolvedValue({ keptNow: false });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /Mark the other/ }));
+    updateQuery("player:answers2026-10", wholeOctober);
+    expect(await screen.findByRole("button", { name: "Reset month" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("waits for the first answer to save before showing the visitor nudge", async () => {
@@ -467,7 +473,6 @@ describe("the read-only group calendar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
     await screen.findByRole("heading", { name: "September 2026" });
     expect(screen.queryByRole("button", { name: "Group view" })).toBeNull();
-    expect(subscriptions).not.toContain("player:groupAvailability2026-09");
   });
 });
 

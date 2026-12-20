@@ -179,6 +179,7 @@ function PlayerItem<Player extends PlayerRow>({
   };
   const closeOnEscape = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
+    if (event.target instanceof Element && event.target.closest("dialog")) return;
     event.stopPropagation();
     backToView();
   };

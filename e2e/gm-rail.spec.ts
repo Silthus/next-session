@@ -220,6 +220,10 @@ test("the GM can reset one player's month from the roster", async ({ page, brows
   const dialog = page.getByRole("dialog", {
     name: new RegExp(`Reset ${monthName(nextMonth)} .* for Ana`),
   });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await players.getByRole("button", { name: "Reset month" }).click();
   await dialog.getByRole("button", { name: "Reset month" }).click();
   await expect(page.locator(`[data-date="${night(5)}"]`)).toHaveAccessibleName(
     /2 free, 0 maybe, 0 busy, 1 not answered/,

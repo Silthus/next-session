@@ -418,6 +418,7 @@ function PlayerAnswers({
   const today = useTodayUtc();
   const month = visiblePlayerMonth(requestedMonth, today);
   const { playerId } = player;
+  const shared = group.claimedPlayerId === playerId;
   const answers = useQuery(api.player.answers, { shareToken, playerId, month });
   const saveAnswer = useMutation(api.player.answer).withOptimisticUpdate((store, args) => {
     const query = { shareToken, playerId, month: monthOf(args.date) };
@@ -426,7 +427,7 @@ function PlayerAnswers({
       store.setQuery(api.player.answers, query, withAnswer(current, args.date, args.answer));
   });
   const clearMonth = useMutation(api.player.clearMonth);
-  const [lastFill, setLastFill] = useState<{ month: IsoMonth; added: string[] }>();
+  const [lastFill, setLastFill] = useState<{ month: IsoMonth; shared: boolean; added: string[] }>();
   const [undoing, setUndoing] = useState(false);
 
   async function undoFill(added: string[]) {
@@ -465,7 +466,13 @@ function PlayerAnswers({
   }
 
   if (answers === null) return <NotFoundScreen kind="link" />;
-  if (lastFill?.month === month && answers && !Object.values(answers).includes("busy")) {
+  if (
+    lastFill &&
+    (lastFill.shared !== shared ||
+      (lastFill.month === month &&
+        answers &&
+        !Object.entries(answers).some(([date, answer]) => date >= today && answer === "busy")))
+  ) {
     setLastFill(undefined);
   }
 
@@ -474,7 +481,7 @@ function PlayerAnswers({
       groupId={group.groupId}
       groupName={group.name}
       shareToken={shareToken}
-      keptInMyGroups={group.claimedPlayerId === player.playerId}
+      keptInMyGroups={shared}
       inviteSent={group.calendarInvites === "on"}
       playerName={player.name}
       month={month}
@@ -500,9 +507,10 @@ function PlayerAnswers({
         if (hintVisible) dismissHint();
         const saving = fillRest({ shareToken, playerId, month: fillMonth });
         saving.then(
-          (result) => {
-            saved(result);
-            if (result.added.length > 0) setLastFill({ month: fillMonth, added: result.added });
+          ({ keptNow, added = [] }) => {
+            saved({ keptNow });
+            if (added.length > 0)
+              setLastFill({ month: fillMonth, shared: shared || keptNow, added });
           },
           (error: unknown) => showToast(errorMessage(error, "fillRest")),
         );
@@ -523,7 +531,7 @@ function PlayerAnswers({
           shareToken,
           playerId,
           month,
-          action: { resetShared: group.claimedPlayerId === playerId },
+          action: { resetShared: shared },
         });
         setLastFill((current) => (current?.month === month ? undefined : current));
       }}

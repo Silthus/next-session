@@ -106,9 +106,13 @@ test("a visitor keeps the Group with a new Account and plays as that Account on 
     await expect(keepInvite(page)).toBeVisible();
     await page.getByRole("button", { name: "Next month" }).click();
     await expect(page.getByRole("region", { name: "Keep this group" })).toBeVisible();
-    await page.getByRole("button", { name: "Previous month" }).click();
+    await page.getByRole("button", { name: /Mark the other/ }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await keepByCreatingAccount(page, email);
     await expect(page.getByRole("button", { name: "Your account" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Reset month" })).toBeVisible();
+    await page.getByRole("button", { name: "Previous month" }).click();
   });
 
   await test.step("Remove keeps the Group out after another answer, and Undo restores the Account's Answers", async () => {
