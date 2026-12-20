@@ -228,7 +228,10 @@ test("the GM can reset one player's month from the roster", async ({ page, brows
   await expect(players.getByRole("listitem").filter({ hasText: "Ben" })).toContainText("3/");
   await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
   await expect(player.getByRole("button", { name: "Reset month" })).toBeHidden();
-  await player.getByRole("button", { name: /: Not set$/ }).first().click();
+  await player
+    .getByRole("button", { name: /: Not set$/ })
+    .first()
+    .click();
   await expect(player.getByRole("button", { name: "Reset month" })).toBeVisible();
   await expect(player.getByRole("button", { name: "Undo" })).toBeHidden();
   await player.close();
